@@ -39,6 +39,12 @@
 		</div>
 		<div class="flex flex-shrink-0 items-center gap-3">
 			<a
+				href="https://gofreeil.com/contracts/referendum"
+				class="rounded-full border border-sky-500/40 bg-sky-500/10 px-4 py-2 text-sm font-bold text-sky-300 transition hover:bg-sky-500/20"
+			>
+				📜 ההסכם
+			</a>
+			<a
 				href="/admin/ads"
 				class="rounded-full border border-purple-500/40 bg-purple-500/10 px-4 py-2 text-sm font-bold text-purple-300 transition hover:bg-purple-500/20"
 			>
