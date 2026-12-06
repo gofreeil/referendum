@@ -12,6 +12,7 @@
 
 import { error, redirect } from '@sveltejs/kit';
 import type { Session } from '@auth/sveltekit';
+import { viewingAsUser } from './viewAs';
 import { STRAPI_URL, getStrapiMe, bestStrapiName, friendlyName } from './strapiAuth';
 
 export const OWNER_EMAIL = 'yahavanter@gmail.com';
@@ -44,6 +45,7 @@ export interface AdminContext {
 export async function resolveRole(session: Session | null): Promise<AdminRole | null> {
 	const u = session?.user;
 	if (!u) return null;
+	if (viewingAsUser()) return null; // מנהל/ת במצב "תצוגת משתמש רגיל"
 	if ((u.email ?? '').trim().toLowerCase() === OWNER_EMAIL) return 'super_admin';
 	if (!u.strapiJwt) return null;
 	const me = await getStrapiMe(u.strapiJwt);
