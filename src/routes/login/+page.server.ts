@@ -3,6 +3,20 @@ import type { PageServerLoad } from './$types';
 import { oauthEnabled } from '../../auth';
 import { getStrapiMe, bestStrapiName, friendlyName } from '$lib/server/strapiAuth';
 
+// מספר הוואטסאפ של אדמין הרשת (כפתור "נתקלת בבעיה?"): מקור אחד באתר הקהילה, עם גיבוי קבוע
+let supportWaCache: { at: number; wa: string } | null = null;
+async function fetchSupportWa(): Promise<string> {
+	if (supportWaCache && Date.now() - supportWaCache.at < 5 * 60_000) return supportWaCache.wa;
+	let wa = '972508750632';
+	try {
+		const r = await fetch('https://community.gofreeil.com/api/support-wa', { signal: AbortSignal.timeout(1500) });
+		const j = (await r.json()) as { wa?: string };
+		if (j?.wa && /^\d{11,13}$/.test(j.wa)) wa = j.wa;
+	} catch { /* נשאר הגיבוי */ }
+	supportWaCache = { at: Date.now(), wa };
+	return wa;
+}
+
 export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 	const session = await locals.auth();
 	const redirectTo = url.searchParams.get('redirect') ?? '/';
@@ -23,5 +37,5 @@ export const load: PageServerLoad = async ({ locals, url, cookies }) => {
 	}
 
 	// כפתור Google/Facebook מוצג רק אם הספק באמת מוגדר (מפתחות ב-env)
-	return { redirectTo, ssoName, error: url.searchParams.get('error') ?? null, oauth: oauthEnabled };
+	return { supportWa: await fetchSupportWa(), redirectTo, ssoName, error: url.searchParams.get('error') ?? null, oauth: oauthEnabled };
 };
