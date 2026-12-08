@@ -1,3 +1,4 @@
+import { withGuestView } from '$lib/server/viewAs';
 import { handle as authHandle } from './auth';
 import { shareSessionHandle } from '$lib/server/sharedSession';
 import { ssoAutoAdopt } from '$lib/server/ssoAdopt';
@@ -39,7 +40,7 @@ const PUBLIC_IMAGE_PATH = /^\/api\/ad-image\/[^/]+\/[^/]+$/;
  * (למשל AUTH_SECRET שונה) @auth/sveltekit עלול לזרוק ולהפיל את כל הדפים.
  * הפתרון: אם זרק — ממשיכים כמשתמש אנונימי.
  */
-export const handle: Handle = async ({ event, resolve }) => {
+const appHandle: Handle = async ({ event, resolve }) => {
 	if (event.request.method === 'GET' && JUNK_PATH.test(event.url.pathname)) {
 		return new Response('Not found', {
 			status: 404,
@@ -63,3 +64,5 @@ export const handle: Handle = async ({ event, resolve }) => {
 		return await resolve(event);
 	}
 };
+
+export const handle: Handle = withGuestView(appHandle);

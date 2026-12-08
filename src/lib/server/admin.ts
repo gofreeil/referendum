@@ -12,7 +12,7 @@
 
 import { error, redirect } from '@sveltejs/kit';
 import type { Session } from '@auth/sveltekit';
-import { viewingAsUser } from './viewAs';
+import { viewingAsUser, viewingAsAdmin } from './viewAs';
 import { STRAPI_URL, getStrapiMe, bestStrapiName, friendlyName } from './strapiAuth';
 
 export const OWNER_EMAIL = 'yahavanter@gmail.com';
@@ -43,6 +43,11 @@ export interface AdminContext {
  * Strapi לא זמין); אחרת לפי app_role על הרשומה המשותפת, דרך ה-JWT שבסשן.
  */
 export async function resolveRole(session: Session | null): Promise<AdminRole | null> {
+    const role = await actualRole(session);
+    return role === 'super_admin' && viewingAsAdmin() ? 'ref_admin' : role;
+}
+
+async function actualRole(session: Session | null): Promise<AdminRole | null> {
 	const u = session?.user;
 	if (!u) return null;
 	if (viewingAsUser()) return null; // מנהל/ת במצב "תצוגת משתמש רגיל"
