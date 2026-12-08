@@ -2,6 +2,7 @@
     import '../app.css';
     import 'flag-icons/css/flag-icons.min.css';
     import '$lib/i18n';
+    import ProfileQuickMenu from '$lib/components/ProfileQuickMenu.svelte';
     import Header from '$lib/components/Header.svelte';
     import ViewAsUser from '$lib/components/ViewAsUser.svelte';
     import Footer from '$lib/components/Footer.svelte';
@@ -44,6 +45,10 @@
 <MobileAdsDrawer />
 <!-- מתג "כניסה כמשתמש רגיל" למנהלים (צף בפינה) -->
 <ViewAsUser uid={data.user?.id} />
+<ProfileQuickMenu
+	items={data.user ? [{ href: '/profile', icon: '👤', label: 'האזור האישי' }, { href: '/advertise/manage', icon: '📢', label: 'הפרסומות שלי' }, { href: '/about', icon: 'ℹ️', label: 'אודות' }] : []}
+	adminItems={[{ href: '/admin', icon: '🛡️', label: 'ניהול' }, { href: '/admin/ads', icon: '📢', label: 'ניהול פרסומות' }, { href: '/admin/admins', icon: '👥', label: 'מנהלים' }]} userToggle={{ uid: data.user?.id }}
+/>
 
 <div class="min-h-screen flex flex-col bg-[#0f172a]">
     <Header user={data.user} />
