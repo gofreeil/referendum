@@ -59,6 +59,8 @@ export async function notifyAdminsNewAd(info: {
     replacesTitle?: string;
     /** האם אותה קודמת באמת על האתר (ורק אז האישור מחליף אותה) */
     replacesLive?: boolean;
+    /** שדות שהותאמו אוטומטית כדי שהמודעה תישמר (נחתכו / תוקנו) — האדמין צריך לדעת */
+    adjusted?: string[];
 }): Promise<void> {
     try {
         const receivers = await resolveAdminUserIds();
@@ -81,6 +83,7 @@ export async function notifyAdminsNewAd(info: {
             `מי שלח: ${who}\n` +
             (info.durationLabel ? `תקופה מבוקשת: ${info.durationLabel}\n` : '') +
             `תשלום: ${info.usedOwnerCode ? 'קוד בעלים' : 'ממתין לתשלום'}\n` +
+            (info.adjusted?.length ? `⚠️ שדות שהותאמו אוטומטית: ${info.adjusted.join(', ')}\n` : '') +
             (isUpdate && info.replacesLive
                 ? `עם האישור הגרסה החדשה נכנסת במקום הישנה — אותה משבצת, אותו תאריך סיום, והישנה יורדת מהאתר.\n`
                 : '') +
@@ -134,6 +137,8 @@ export async function notifyAdminsAdEdited(info: {
     status: string;
     editorName?: string | null;
     editorEmail?: string | null;
+    /** שדות שהותאמו אוטומטית כדי שהעריכה תישמר (נחתכו / תוקנו) */
+    adjusted?: string[];
 }): Promise<void> {
     try {
         const receivers = await resolveAdminUserIds();
@@ -151,6 +156,7 @@ export async function notifyAdminsAdEdited(info: {
                 ? `כותרת קודמת: "${info.previousTitle}"\n`
                 : '') +
             `מי ערך: ${who}\n` +
+            (info.adjusted?.length ? `⚠️ שדות שהותאמו אוטומטית: ${info.adjusted.join(', ')}\n` : '') +
             (info.status === 'approved'
                 ? `המודעה מאושרת — השינוי כבר מוצג באתר, בלי אישור נוסף.\n`
                 : info.status === 'pending'

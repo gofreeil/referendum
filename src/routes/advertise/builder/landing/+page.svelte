@@ -9,6 +9,8 @@
         shrinkAdPayload, heaviestImageLabel,
     } from "$lib/adPayloadBudget";
     import { getAdIntent, clearAdIntent } from "$lib/adIntent";
+    import { normalizeUrl } from "$lib/fieldLimits";
+    import { revealFeedback } from "$lib/formFeedback";
     import { DEFAULT_AD_STYLE, parseAdStyle, lpLogoStyle } from "$lib/adStyle";
 
     // עורך דף הנחיתה + שליחה סופית - פורט מקבוצות רכישה (במקור מ"קהילה בשכונה").
@@ -160,12 +162,22 @@
      */
     async function processImageFile(file, target) {
         if (!file) return;
+        const zone = target === "landing" ? "landing" : "product";
         if (!file.type.startsWith("image/")) {
-            alert("נא להעלות קובץ תמונה");
+            // לא alert(): הוא חוסם את הדף ונבלע בחלק מדפדפני-הפנים של וואטסאפ/טלגרם
+            uploadIssue = { zone, msg: "הקובץ שנבחר אינו תמונה. בחרו קובץ JPG או PNG." };
             return;
         }
         uploadIssue = { zone: "", msg: "" };
-        const res = await compressImageToFit(file, SIDE_IMAGE_MAX_BYTES);
+        /** @type {Awaited<ReturnType<typeof compressImageToFit>>} */
+        let res;
+        try {
+            res = await compressImageToFit(file, SIDE_IMAGE_MAX_BYTES);
+        } catch {
+            // פורמט שהדפדפן לא מפענח (למשל HEIC) או קובץ פגום. בלי זה "בחרתי תמונה ולא קרה כלום"
+            uploadIssue = { zone, msg: "לא הצלחנו לקרוא את התמונה (ייתכן שהפורמט לא נתמך, כמו HEIC). נסו קובץ JPG או PNG." };
+            return;
+        }
         const url = String(res.dataUrl);
 
         // בדיקת התקציב הכולל: התמונה נכנסת רק אם כל המודעה נשארת מתחת לתקרה
@@ -198,7 +210,9 @@
     /** @param {Event} e */
     async function handleLandingImage(e) {
         const input = /** @type {HTMLInputElement} */ (e.target);
-        await processImageFile(input.files?.[0], "landing");
+        const file = input.files?.[0];
+        input.value = ""; // כך אפשר לבחור שוב את אותו קובץ אחרי כשל, ו-change יירה שוב
+        await processImageFile(file, "landing");
     }
     /**
      * @param {Event} e
@@ -206,7 +220,9 @@
      */
     async function handleProductImage(e, id) {
         const input = /** @type {HTMLInputElement} */ (e.target);
-        await processImageFile(input.files?.[0], { kind: "product", id });
+        const file = input.files?.[0];
+        input.value = ""; // כך אפשר לבחור שוב את אותו קובץ אחרי כשל, ו-change יירה שוב
+        await processImageFile(file, { kind: "product", id });
     }
     function clearLandingImage() {
         landingImage = "";
@@ -282,6 +298,8 @@
     let payCodeOk = $state(false);
     let payCodeError = $state(false);
     let payCodeChecking = $state(false);
+    /** הודעה שאינה "הקוד לא זוהה": שדה ריק, או שלא הצלחנו לבדוק (רשת/שרת) */
+    let payCodeMsg = $state("");
     // תקופת הפרסום שהמפרסם בוחר — עוברת לאדמין ומקבעת את ברירת המחדל באישור.
     // נשמרת גם ל-localStorage כדי שהבילדר יציג "הפרסום ירוץ עד" לפי המסלול הזה.
     const PLAN_DAYS_KEY = "ad_plan_days";
@@ -296,23 +314,33 @@
     /** @param {SubmitEvent} e */
     async function tryPayCode(e) {
         e.preventDefault();
-        if (payCodeChecking || !payCode.trim()) return;
+        if (payCodeChecking) return;
+        if (!payCode.trim()) {
+            payCodeMsg = "הקלידו את קוד הבעלים ואז לחצו אישור.";
+            return;
+        }
         payCodeChecking = true;
         payCodeError = false;
+        payCodeMsg = "";
         try {
             const res = await fetch("/api/ads/verify-code", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ code: payCode }),
             });
-            const data = res.ok ? await res.json() : null;
+            if (!res.ok) {
+                // כשל שרת הוא לא "קוד שגוי" — אחרת בעל קוד נכון מחפש טעות איות שאין
+                payCodeMsg = "לא הצלחנו לבדוק את הקוד כרגע (תקלת שרת). נסו שוב בעוד רגע.";
+                return;
+            }
+            const data = await res.json();
             if (data?.ok) {
                 payCodeOk = true;
             } else {
                 payCodeError = true;
             }
         } catch {
-            payCodeError = true;
+            payCodeMsg = "לא הצלחנו לבדוק את הקוד (תקלת רשת). בדקו את החיבור ונסו שוב.";
         } finally {
             payCodeChecking = false;
         }
@@ -456,7 +484,7 @@
         if (!title) out.push({ label: "כותרת הפרסומת", where: "card" });
         if (!subtitle) out.push({ label: "סלוגן", where: "card" });
         if (!hoverText) out.push({ label: "טקסט בריחוף", where: "card" });
-        if (!phone && !website) out.push({ label: "טלפון או אתר", where: "landing" });
+        if (!phone.trim() && !normalizeUrl(website)) out.push({ label: "טלפון או אתר", where: "landing" });
         if (!landingHeadline && !landingPitch) out.push({ label: "כותרת דף הנחיתה או משפט פתיחה", where: "landing" });
         return out;
     });
@@ -472,6 +500,27 @@
     let submitting = $state(false);
     let submitted = $state(false);
     let submitError = $state("");
+    /** ההתחברות פגה באמצע המילוי (401) — מציעים כפתור שמור-טיוטה-והתחבר במקום הודעה בלבד */
+    let sessionExpired = $state(false);
+
+    /** כתובת האתר כפי שהוקלדה: מוסיפים https://, מחלצים מטקסט מודבק — ואם לא זוהתה, אומרים */
+    let websiteNote = $state("");
+    function fixWebsite() {
+        const raw = website.trim();
+        websiteNote = "";
+        if (!raw) {
+            website = "";
+            return;
+        }
+        const fixed = normalizeUrl(raw);
+        if (fixed === raw) return;
+        if (fixed) {
+            website = fixed;
+            websiteNote = "תיקנו את הכתובת לקישור תקין כדי שיעבוד בדף.";
+        } else {
+            websiteNote = "לא זיהינו כתובת אתר. כתבו כתובת כמו my-site.co.il, או השאירו את השדה ריק.";
+        }
+    }
 
     /** @param {Response} res */
     async function extractServerError(res) {
@@ -484,6 +533,8 @@
         serverMsg = serverMsg.trim();
         // מציגים רק הודעות עבריות מכוונות - כל השאר טכני ומוחלף בהודעה ידידותית
         if (serverMsg && /[֐-׿]/.test(serverMsg)) return serverMsg;
+        // 413 של הפלטפורמה (לפני שהבקשה מגיעה אלינו) הוא טקסט/HTML, לא JSON
+        if (res.status === 413) return "התמונות כבדות מדי לשליחה אחת - הקטינו תמונה ונסו שוב";
         return "השליחה נכשלה - נסו שוב בעוד רגע";
     }
 
@@ -520,6 +571,8 @@
         }
         submitting = true;
         submitError = "";
+        sessionExpired = false;
+        fixWebsite();
         try {
             // הקוד עצמו נשלח לשרת והוא מאמת אותו שוב — הדגל לא נקבע בדפדפן.
             // intent: הגעה מדף המחירים = מודעה *נוספת*, והשרת לא יקשר אותה
@@ -542,6 +595,7 @@
                     body: JSON.stringify(payload),
                 });
             if (!res.ok) {
+                if (res.status === 401) sessionExpired = true;
                 throw new Error(await extractServerError(res));
             }
             // הטיוטה סיימה את תפקידה — כדי שהכניסה הבאה לבונה תתחיל נקייה
@@ -563,6 +617,8 @@
         } finally {
             submitting = false;
         }
+        // כשל: ההודעה ליד הכפתור — מוודאים שהיא בטווח הראייה (המפרסם לחץ בתחתית דף ארוך)
+        if (submitError) await revealFeedback("submit-feedback");
     }
 
     function goBack() {
@@ -668,7 +724,8 @@
                     </div>
                     <div>
                         <label class="field-label" for="l-web">🌐 אתר אינטרנט</label>
-                        <input id="l-web" type="url" bind:value={website} placeholder="https://my-site.co.il" class="text-input" dir="ltr" />
+                        <input id="l-web" type="url" bind:value={website} onblur={fixWebsite} placeholder="https://my-site.co.il" class="text-input" dir="ltr" autocomplete="url" />
+                        {#if websiteNote}<p class="field-note" role="status">{websiteNote}</p>{/if}
                     </div>
                     <div>
                         <label class="field-label" for="l-mail">✉️ אימייל</label>
@@ -1039,6 +1096,8 @@
                         </form>
                         {#if payCodeError}
                             <p class="pay-error">הקוד לא זוהה — בדקו את האיות ונסו שוב</p>
+                        {:else if payCodeMsg}
+                            <p class="pay-error" role="alert">{payCodeMsg}</p>
                         {/if}
                     {/if}
                 </div>
@@ -1087,7 +1146,14 @@
                     </p>
                 {/if}
                 {#if submitError}
-                    <p class="submit-error">{editId ? "השמירה נכשלה" : "השליחה נכשלה"}: {submitError}</p>
+                    <div id="submit-feedback" role="alert">
+                        <p class="submit-error">{editId ? "השמירה נכשלה" : "השליחה נכשלה"}: {submitError}</p>
+                        {#if sessionExpired}
+                            <button type="button" class="login-gate-btn" onclick={goLoginToSubmit} disabled={leavingToLogin}>
+                                {leavingToLogin ? "שומר טיוטה..." : "שמירת הטיוטה והתחברות מחדש →"}
+                            </button>
+                        {/if}
+                    </div>
                 {/if}
 
                 <button type="button" onclick={submitAd} disabled={submitting} aria-disabled={!canSubmit} class="submit-btn" class:enabled={canSubmit && !submitting}>

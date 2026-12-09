@@ -258,7 +258,9 @@ export async function getUserSlim(userId: string | number): Promise<SlimUser | n
 	try {
 		const u = await api(`/api/users/${encodeURIComponent(String(userId))}`);
 		return u && typeof u === 'object' && 'id' in u ? toSlim(u as Record<string, unknown>) : null;
-	} catch {
+	} catch (e) {
+		// null = "לא נמצא" אצל הקורא; בלי יומן אי אפשר להבדיל בין משתמש שנמחק לבין שרת שנפל
+		console.warn('[admin] getUserSlim failed', userId, e instanceof Error ? e.message.slice(0, 200) : String(e));
 		return null;
 	}
 }

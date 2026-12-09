@@ -2,6 +2,7 @@
 	import PasswordInput from '$lib/components/PasswordInput.svelte';
 	import { signIn } from '@auth/sveltekit/client';
 	import { enhance } from '$app/forms';
+	import { invalidFields, describeInvalid, revealFeedback } from '$lib/formFeedback';
 
 	let { data, form } = $props();
 
@@ -10,6 +11,50 @@
 	let password = $state('');
 	let loading = $state(false);
 	let oauthLoading = $state<'google' | 'facebook' | null>(null);
+	let formEl = $state<HTMLFormElement | null>(null);
+	/** מה חסר/לא תקין לפי בדיקת הדפדפן שלנו (בלי בועת הדפדפן, שלא מוצגת בוואטסאפ/טלגרם) */
+	let problems = $state<string[]>([]);
+	/** תקלת רשת, או: החשבון נוצר אבל הכניסה האוטומטית נכשלה */
+	let notice = $state('');
+	let created = $state(false);
+
+	const LABELS: Record<string, string> = { email: 'אימייל', password: 'סיסמה' };
+
+	// אחרי כשל בשרת השרת מחזיר מה שהוקלד — כך שגם בלי JavaScript הטופס לא מתרוקן
+	// svelte-ignore state_referenced_locally
+	if (form?.email) email = form.email;
+	// svelte-ignore state_referenced_locally
+	if (form?.name) name = form.name;
+
+	const loginHref = $derived(
+		`/login?redirect=${encodeURIComponent(data.redirectTo || '/')}${email.trim() ? `&email=${encodeURIComponent(email.trim())}` : ''}`
+	);
+	const forgotHref = $derived(
+		email.includes('@') ? `/forgot-password?email=${encodeURIComponent(email.trim())}` : '/forgot-password'
+	);
+
+	/** נכנסים אוטומטית אחרי הרשמה. מחזיר false אם לא הצלחנו (הטופס נשאר, והמשתמש מקבל הסבר) */
+	async function autoLogin(): Promise<boolean> {
+		// welcome=new מפעיל את מסך "ברוכים המצטרפים" עם רשת האתרים.
+		const cbUrl = new URL(data.redirectTo || '/', window.location.origin);
+		cbUrl.searchParams.set('welcome', 'new');
+		const dest = `${cbUrl.pathname}${cbUrl.search}${cbUrl.hash}`;
+		try {
+			const res = await signIn('credentials', {
+				email: email.trim().toLowerCase(),
+				password,
+				redirect: false,
+				callbackUrl: dest
+			});
+			if (!res?.error) {
+				window.location.href = dest;
+				return true;
+			}
+		} catch {
+			/* תקלת רשת - נופלים להודעה למטה */
+		}
+		return false;
+	}
 
 	// ב-Auth.js signIn('google') הוא גם הרשמה וגם התחברות — אין צורך בנתיב שרת נפרד.
 	// welcome=new מפעיל את מסך "ברוכים המצטרפים", בדיוק כמו בהרשמה עם אימייל.
@@ -31,41 +76,85 @@
 			<p class="mt-1 text-sm text-gray-400">הצטרפו למערכת המאוחדת של יוצאים לחירות</p>
 		</div>
 
-		{#if form?.error}
-			<div class="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
-				{form.error}
-			</div>
-		{/if}
-
+		<!-- novalidate + בדיקה שלנו: בדפדפני-פנים של וואטסאפ/טלגרם בועת ה-required לא מוצגת,
+		     והלחיצה נראית כאילו לא עשתה כלום. ההודעה יושבת ליד הכפתור (register-feedback). -->
 		<form
 			method="POST"
-			use:enhance={() => {
+			novalidate
+			bind:this={formEl}
+			use:enhance={({ cancel }) => {
+				const bad = invalidFields(formEl);
+				if (bad.length) {
+					problems = describeInvalid(bad, LABELS);
+					notice = '';
+					revealFeedback('register-feedback', bad[0]);
+					return cancel();
+				}
+				problems = [];
+				notice = '';
+				created = false;
 				loading = true;
 				return async ({ result, update }) => {
-					if (result.type === 'success') {
-						// נרשם ב-Strapi המשותף — מתחברים אוטומטית.
-						// welcome=new מפעיל את מסך "ברוכים המצטרפים" עם רשת האתרים.
-						const cbUrl = new URL(data.redirectTo || '/', window.location.origin);
-						cbUrl.searchParams.set('welcome', 'new');
-						await signIn('credentials', {
-							email: email.trim().toLowerCase(),
-							password,
-							callbackUrl: `${cbUrl.pathname}${cbUrl.search}${cbUrl.hash}`
-						});
-					} else {
-						loading = false;
-						await update();
+					let navigating = false;
+					try {
+						if (result.type === 'success') {
+							// נרשם ב-Strapi המשותף — מתחברים אוטומטית.
+							navigating = await autoLogin();
+							if (!navigating) {
+								created = true;
+								notice = 'החשבון נוצר! אבל הכניסה האוטומטית לא הצליחה. היכנסו עם האימייל והסיסמה שבחרתם עכשיו.';
+								await revealFeedback('register-feedback');
+							}
+							return;
+						}
+						// תקלת רשת / שרת שלא ענה: update() היה מרנדר דף שגיאה ומוחק את הטופס
+						if (result.type === 'error') {
+							notice = 'ההרשמה לא הגיעה לשרת (תקלת רשת). מה שהקלדתם נשאר בטופס — בדקו את החיבור ונסו שוב.';
+							await revealFeedback('register-feedback');
+							return;
+						}
+						// כשל: משאירים את מה שהוקלד (reset ברירת-המחדל היה מרוקן את התיבות) ומראים למה
+						await update({ reset: false });
+						await revealFeedback('register-feedback');
+					} finally {
+						// בכניסה מוצלחת הדף עובר הלאה — הכפתור נשאר נעול עד אז
+						if (!navigating) loading = false;
 					}
 				};
 			}}
 			class="space-y-4"
 		>
-			<input name="name" bind:value={name} placeholder="שם מלא"
+			<input name="name" bind:value={name} placeholder="שם מלא" autocomplete="name" maxlength="100"
 				class="w-full rounded-xl border border-white/10 bg-[#1e293b] px-4 py-3 text-white placeholder-gray-500 focus:border-purple-500 focus:outline-none" />
-			<input name="email" type="email" required bind:value={email} placeholder="אימייל" autocomplete="email"
+			<input name="email" type="email" required bind:value={email} placeholder="אימייל" autocomplete="email" inputmode="email" maxlength="254" autocapitalize="none" spellcheck="false"
 				class="w-full rounded-xl border border-white/10 bg-[#1e293b] px-4 py-3 text-white placeholder-gray-500 focus:border-purple-500 focus:outline-none" />
-			<PasswordInput name="password" required bind:value={password} placeholder="סיסמה (לפחות 6 תווים)" autocomplete="new-password"
+			<PasswordInput name="password" required minlength={6} maxlength={72} bind:value={password} placeholder="סיסמה (לפחות 6 תווים)" autocomplete="new-password"
 				class="w-full rounded-xl border border-white/10 bg-[#1e293b] px-4 py-3 text-white placeholder-gray-500 focus:border-purple-500 focus:outline-none" />
+
+			<!-- המשוב ליד הכפתור ובטווח הראייה (גוללים אליו) — לא בראש הכרטיס -->
+			{#if problems.length || notice || form?.error}
+				<div id="register-feedback" role="alert" class="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+					{#if problems.length}
+						<p class="font-bold">צריך להשלים לפני ההרשמה:</p>
+						<ul class="mt-1 list-inside list-disc">
+							{#each problems as p (p)}<li>{p}</li>{/each}
+						</ul>
+					{:else if notice}
+						<p>{notice}</p>
+					{:else if form?.error}
+						<p>{form.error}</p>
+					{/if}
+					{#if created || (!problems.length && !notice && form?.taken)}
+						<div class="mt-3 flex flex-wrap gap-2">
+							<a href={loginHref} class="rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-purple-500">התחברות</a>
+							{#if form?.taken}
+								<a href={forgotHref} class="rounded-lg border border-white/20 px-3 py-1.5 text-xs font-bold text-gray-200 hover:bg-white/10">שכחתי סיסמה</a>
+							{/if}
+						</div>
+					{/if}
+				</div>
+			{/if}
+
 			<button type="submit" disabled={loading}
 				class="w-full rounded-2xl bg-gradient-to-r from-blue-600 to-purple-600 px-4 py-3.5 font-bold text-white transition hover:from-blue-500 hover:to-purple-500 disabled:opacity-60">
 				{loading ? 'נרשם...' : 'הרשמה'}

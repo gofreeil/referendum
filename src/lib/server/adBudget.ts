@@ -18,6 +18,39 @@ function dataUriBytes(v: unknown): number {
 }
 
 /**
+ * סיכום מה נשלח — אורכים ומשקלים בלבד, בלי תוכן אישי — ליומן כשכתיבה ל-Strapi
+ * נכשלת. בלי זה "500 גנרי" לא אומר איזה שדה הפיל את המודעה (ראו fieldLimits).
+ */
+export function adPayloadSummary(payload: any, userId?: unknown) {
+    const len = (v: unknown) => (typeof v === 'string' ? v.length : 0);
+    const l = payload?.landing ?? {};
+    return {
+        user: userId ? String(userId) : null,
+        lens: {
+            title: len(payload?.title),
+            subtitle: len(payload?.subtitle),
+            hoverText: len(payload?.hoverText),
+            cta: len(payload?.cta),
+            gradient: len(payload?.gradient),
+        },
+        imageChars: {
+            logo: len(payload?.logo),
+            main: len(payload?.mainImage),
+            mobile: len(payload?.mobileImage),
+            landing: len(l.image),
+            products: Array.isArray(l.products) ? l.products.map((p: any) => len(p?.image)) : [],
+        },
+        landingLens: Object.fromEntries(
+            Object.entries(l)
+                .filter(([k, v]) => typeof v === 'string' && k !== 'image')
+                .map(([k, v]) => [k, (v as string).length]),
+        ),
+        bodyBytes: Buffer.byteLength(JSON.stringify(payload ?? {}), 'utf8'),
+        standalone: payload?.intent === 'new',
+    };
+}
+
+/**
  * בודק את כל תמונות המודעה ואת המשקל הכולל. מחזיר הודעת שגיאה בעברית,
  * או null כשהכול בגבולות.
  */

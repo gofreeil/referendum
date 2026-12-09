@@ -4,7 +4,8 @@ import { getAd, isAdOwner, updateAdContent, normalizeLanding } from '$lib/server
 import { ownerCandidateKeys } from '$lib/server/ownership';
 import { notifyAdminsAdEdited } from '$lib/server/adsNotify';
 import { resolveRole } from '$lib/server/adsAdmin';
-import { adPayloadIssue } from '$lib/server/adBudget';
+import { adPayloadIssue, adPayloadSummary } from '$lib/server/adBudget';
+import { retryOn5xx } from '$lib/server/strapiClient';
 
 // התמונה הייעודית לנייד של מודעה, לבעלים/סופר-אדמין בלבד - נמשכת כש"ערוך"
 // טוען את המודעה לבונה. היא לא נשלחת בנתוני הדף של דשבורד הנכס, ונתיב
@@ -59,8 +60,12 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
     const weightIssue = adPayloadIssue(payload);
     if (weightIssue) throw error(413, weightIssue);
 
+    // שדות שהותאמו כדי שהעריכה תישמר (אתר שהוקלד בלי https://, עמודה שחרגה מ-255)
+    const adjusted: string[] = [];
+    const landing = normalizeLanding(payload.landing, adjusted);
     try {
-        await updateAdContent(params.id, {
+        // עדכון הוא פעולה חוזרת בבטחה: תקלת שרת רגעית (5xx) מקבלת ניסיון נוסף אחד
+        adjusted.push(...await retryOn5xx('ads PUT', () => updateAdContent(params.id, {
             title: payload.title,
             subtitle: payload.subtitle,
             hoverText: payload.hoverText ?? '',
@@ -75,10 +80,12 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
             // העיצוב שנקבע בבילדר נשמר גם בעריכה — בלעדיו עריכת טקסט
             // הייתה מאפסת את מיקום הלוגו, גובה הרצועה וצבע הכותרת
             adStyle: payload.adStyle,
-            landing: normalizeLanding(payload.landing),
-        });
+            landing,
+        })));
     } catch (err) {
         console.error('ads PUT failed:', err);
+        // מה נשלח (אורכים ומשקלים בלבד, בלי תוכן אישי) — כדי לשחזר 500 של Strapi
+        console.error('ads PUT payload summary:', JSON.stringify(adPayloadSummary(payload, session.user.id)));
         // תקרת koa-body של Strapi (~1MB) — שגיאה שהמפרסם יכול לתקן בעצמו
         if (err instanceof Error && err.message.includes('→ 413')) {
             throw error(413, 'התמונות כבדות מדי — הקטינו תמונה ונסו שוב');
@@ -96,6 +103,7 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
             status: ad.status,
             editorName: session.user.name,
             editorEmail: session.user.email,
+            adjusted,
         });
     }
 

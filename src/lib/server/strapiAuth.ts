@@ -64,28 +64,62 @@ export function readCookie(cookieHeader: string | null | undefined, name: string
 	return null;
 }
 
+/**
+ * כשל של התחברות/הרשמה מול ה-Strapi המשותף, עם הסיבה האמיתית: בלי זה "אימייל או
+ * סיסמה שגויים" ו"האימייל כבר רשום" נאמרו גם כש-Strapi פשוט לא ענה או דחה שם משתמש קצר.
+ * status 0 = לא הגענו לשרת (רשת / זמן קצוב). detail = error.message של Strapi (אנגלית,
+ * לא מוצג למשתמש, נרשם ביומן בלבד).
+ */
+export class StrapiAuthError extends Error {
+	status: number;
+	detail: string;
+	constructor(status: number, detail: string) {
+		super(`[Strapi auth] ${status}: ${detail}`);
+		this.name = 'StrapiAuthError';
+		this.status = status;
+		this.detail = detail;
+	}
+}
+
+const AUTH_TIMEOUT_MS = 10_000;
+
+/** קורא את הודעת השגיאה של Strapi מגוף התשובה (JSON: error.message), או טקסט קצר */
+async function strapiErrorDetail(res: Response): Promise<string> {
+	const text = await res.text().catch(() => '');
+	try {
+		const msg = JSON.parse(text)?.error?.message;
+		if (typeof msg === 'string' && msg) return msg.slice(0, 200);
+	} catch {
+		/* גוף שאינו JSON - נשאר כטקסט */
+	}
+	return text.slice(0, 200);
+}
+
+/** POST ל-Strapi עם זמן קצוב; תקלת רשת הופכת ל-StrapiAuthError(0) ולא לשגיאה גנרית */
+async function strapiAuthPost(path: string, body: unknown): Promise<Response> {
+	try {
+		return await fetch(STRAPI_URL + path, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body),
+			signal: AbortSignal.timeout(AUTH_TIMEOUT_MS)
+		});
+	} catch (err) {
+		throw new StrapiAuthError(0, err instanceof Error ? err.name : 'network');
+	}
+}
+
 /** לוגין מול ה-Strapi המשותף */
 export async function strapiLogin(identifier: string, password: string): Promise<{ jwt: string; user: StrapiUser }> {
-	const res = await fetch(STRAPI_URL + '/api/auth/local', {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ identifier, password })
-	});
-	if (!res.ok) throw new Error('login failed');
+	const res = await strapiAuthPost('/api/auth/local', { identifier, password });
+	if (!res.ok) throw new StrapiAuthError(res.status, await strapiErrorDetail(res));
 	return res.json();
 }
 
 /** הרשמה ל-Strapi המשותף */
 export async function strapiRegister(username: string, email: string, password: string): Promise<{ jwt: string; user: StrapiUser }> {
-	const res = await fetch(STRAPI_URL + '/api/auth/local/register', {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ username, email, password })
-	});
-	if (!res.ok) {
-		const text = await res.text();
-		throw new Error('register failed: ' + text);
-	}
+	const res = await strapiAuthPost('/api/auth/local/register', { username, email, password });
+	if (!res.ok) throw new StrapiAuthError(res.status, await strapiErrorDetail(res));
 	return res.json();
 }
 

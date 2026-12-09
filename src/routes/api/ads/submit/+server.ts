@@ -3,7 +3,8 @@ import type { RequestHandler } from './$types';
 import { submitAd, normalizeLanding } from '$lib/server/adsStore';
 import { isOwnerCode } from '$lib/server/adsCode';
 import { notifyAdminsNewAd, notifyOwnerCodeUse } from '$lib/server/adsNotify';
-import { adPayloadIssue } from '$lib/server/adBudget';
+import { adPayloadIssue, adPayloadSummary } from '$lib/server/adBudget';
+import { retryOn5xx } from '$lib/server/strapiClient';
 import { normalizePlanDays, planLabelWithPrice } from '$lib/adPlans';
 
 // קליטת פרסומת חדשה מהבילדר — נשמרת ב-Strapi במצב "ממתינה לאישור".
@@ -38,8 +39,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     // הקוד מאומת כאן, בשרת — לא סומכים על דגל payment מהדפדפן
     const usedOwnerCode = isOwnerCode(payload.ownerCode);
     const requestedDurationDays = normalizePlanDays(payload.requestedDurationDays);
+    // שדות שהותאמו כדי שהמודעה תישמר (אתר שהוקלד בלי https://, עמודה שחרגה מ-255)
+    const adjusted: string[] = [];
+    const landing = normalizeLanding(payload.landing, adjusted);
     try {
-        const ad = await submitAd({
+        // תקלת שרת רגעית (5xx) של Strapi: ניסיון נוסף אחד לפני שמודיעים למפרסם על כשל
+        const ad = await retryOn5xx('ads/submit', () => submitAd({
             submittedBy: {
                 id: String(session.user.id ?? ''),
                 email: session.user.email ?? '',
@@ -61,11 +66,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
             // העיצוב מהבילדר (לוגו, רצועה, כותרת) — בלעדיו המודעה מתפרסמת
             // עם ברירות המחדל של האתר ולא עם מה שהמפרסם ראה על המסך
             adStyle: payload.adStyle,
-            landing: normalizeLanding(payload.landing),
+            landing,
             // 'new' = המפרסם הגיע מדף המחירים וקנה משבצת נוספת. השליחה לא
             // מתקשרת למודעה הקיימת והאישור לא יוריד אותה.
             standalone: payload.intent === 'new',
-        });
+        }));
+        adjusted.push(...ad.adjusted);
         // התראה על *כל* בקשת פרסום — בלעדיה פרסומת ממתינה בשקט מוחלט
         // ואיש לא יודע עליה. לא חוסמת ולא מפילה.
         // מפרסם ששב לשפר מודעה קיימת מקבל ניסוח משלו: "עדכון" ולא "חדשה".
@@ -77,6 +83,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
             usedOwnerCode,
             replacesTitle: ad.replacesTitle,
             replacesLive: ad.replacesStatus === 'approved',
+            adjusted,
         });
         // התראה נפרדת על שימוש בקוד — נשמרת כדי לא לאבד את ההתראה הייעודית
         if (usedOwnerCode) {
@@ -89,6 +96,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         return json({ ok: true, id: ad.id, status: ad.status });
     } catch (err) {
         console.error('ads/submit failed:', err);
+        // מה נשלח (אורכים ומשקלים בלבד, בלי תוכן אישי) — כדי לשחזר 500 של Strapi
+        console.error('ads/submit payload summary:', JSON.stringify(adPayloadSummary(payload, session.user.id)));
         // תקרת koa-body של Strapi (~1MB) — שגיאה שהמפרסם יכול לתקן בעצמו
         if (err instanceof Error && err.message.includes('→ 413')) {
             throw error(413, 'התמונות כבדות מדי — הקטינו תמונה ונסו שוב');

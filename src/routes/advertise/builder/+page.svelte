@@ -589,14 +589,24 @@
      */
     async function processImageFile(file, target) {
         if (!file) return;
+        const zone = target === "logo" ? "logo" : "main";
         if (!file.type.startsWith("image/")) {
-            alert("נא להעלות קובץ תמונה");
+            // לא alert(): הוא חוסם את הדף ונבלע בחלק מדפדפני-הפנים של וואטסאפ/טלגרם
+            uploadIssue = { zone, msg: "הקובץ שנבחר אינו תמונה. בחרו קובץ JPG או PNG." };
             return;
         }
         uploadIssue = { zone: "", msg: "" };
-        const res = target === "logo"
-            ? await compressLogoFile(file)
-            : await compressImageToFit(file, MAIN_IMAGE_MAX_BYTES);
+        /** @type {Awaited<ReturnType<typeof compressImageToFit>>} */
+        let res;
+        try {
+            res = target === "logo"
+                ? await compressLogoFile(file)
+                : await compressImageToFit(file, MAIN_IMAGE_MAX_BYTES);
+        } catch {
+            // פורמט שהדפדפן לא מפענח (למשל HEIC) או קובץ פגום. בלי זה "בחרתי תמונה ולא קרה כלום"
+            uploadIssue = { zone, msg: "לא הצלחנו לקרוא את התמונה (ייתכן שהפורמט לא נתמך, כמו HEIC). נסו קובץ JPG או PNG." };
+            return;
+        }
         const url = String(res.dataUrl);
 
         // בדיקת התקציב הכולל: התמונה נכנסת רק אם כל המודעה נשארת מתחת לתקרה
@@ -640,7 +650,9 @@
      */
     async function handleImage(e, target) {
         const input = /** @type {HTMLInputElement} */ (e.target);
-        await processImageFile(input.files?.[0], target);
+        const file = input.files?.[0];
+        input.value = ""; // כך אפשר לבחור שוב את אותו קובץ אחרי כשל, ו-change יירה שוב
+        await processImageFile(file, target);
     }
 
     /** @param {'main' | 'logo' | 'mobile'} target */

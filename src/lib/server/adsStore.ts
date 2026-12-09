@@ -26,8 +26,21 @@ import { parseAdImageFit, type AdImageFit } from '../adImageFit.js';
 import { parseAdStyle, type AdStyle } from '../adStyle.js';
 import { AD_SLOT_COUNT } from '../rightAdsData.js';
 import { imageStamp, decodeDataImage } from './inlineImage.js';
+import { fitStringColumns, normalizeUrl } from '../fieldLimits.js';
 
 const ENDPOINT = '/api/submitted-ads';
+
+// עמודות ה-string של submitted-ads ב-Strapi (כל השאר text/json, בלי הגבלה).
+// ערך ארוך מ-255 מפיל את הכתיבה ב-500 גנרי והמודעה כולה לא נשמרת — לכן קוצצים
+// ושומרים, ומחזירים מה נחתך כדי להודיע לאדמין שמאשר (ראו fitStringColumns).
+const AD_STRING_COLUMNS: Record<string, string> = {
+    title: 'כותרת',
+    cta: 'טקסט הכפתור',
+    gradient: 'צבעי הרקע',
+    submitted_by_id: 'מזהה המגיש',
+    submitted_by_email: 'אימייל המגיש',
+    submitted_by_name: 'שם המגיש',
+};
 
 // האוסף משותף לכל הרשת ואין בו עמודת אתר. השיוך נשמר ב-landing._site,
 // והבדיקה קשיחה: רק 'referendum' שייך לכאן. פרסומת בלי _site היא פרסומת
@@ -569,6 +582,8 @@ export async function submitAd(payload: {
     replacesTitle: string;
     replacesStatus: AdStatus | '';
     retiredPendingIds: string[];
+    /** שדות string שנחתכו ל-255 תווים כדי שהמודעה תישמר (ריק = לא נגעו בכלום) */
+    adjusted: string[];
 }> {
     // מפרסם חוזר: מחפשים לפני היצירה, כדי שהרשומה החדשה עצמה לא תיספר.
     // מודעה נוספת שנקנתה בכוונה (הגעה מדף המחירים) לא מחפשת קודמת בכלל -
@@ -613,23 +628,24 @@ export async function submitAd(payload: {
             : {}),
     };
 
-    const res = await strapiPost<{ data: StrapiAd }>(ENDPOINT, {
-        data: {
-            ad_status: 'pending',
-            title: payload.title,
-            subtitle: payload.subtitle ?? '',
-            hover_text: payload.hoverText ?? '',
-            cta: payload.cta ?? '',
-            gradient: payload.gradient ?? '',
-            logo,
-            main_image: mainImage,
-            landing,
-            submitted_by_id: payload.submittedBy?.id ?? null,
-            submitted_by_email: payload.submittedBy?.email ?? null,
-            submitted_by_name: payload.submittedBy?.name ?? null,
-            submitted_at: new Date().toISOString(),
-        },
-    });
+    const row: Record<string, unknown> = {
+        ad_status: 'pending',
+        title: payload.title,
+        subtitle: payload.subtitle ?? '',
+        hover_text: payload.hoverText ?? '',
+        cta: payload.cta ?? '',
+        gradient: payload.gradient ?? '',
+        logo,
+        main_image: mainImage,
+        landing,
+        submitted_by_id: payload.submittedBy?.id ?? null,
+        submitted_by_email: payload.submittedBy?.email ?? null,
+        submitted_by_name: payload.submittedBy?.name ?? null,
+        submitted_at: new Date().toISOString(),
+    };
+    const adjusted = fitStringColumns(row, AD_STRING_COLUMNS);
+    if (adjusted.length) console.warn('adsStore: submit fields fitted to 255:', adjusted.join(', '));
+    const res = await strapiPost<{ data: StrapiAd }>(ENDPOINT, { data: row });
     invalidateAdsCache();
     const id = res.data?.documentId ?? '';
 
@@ -653,6 +669,7 @@ export async function submitAd(payload: {
         replacesTitle:  predecessor?.title ?? '',
         replacesStatus: predecessor?.status ?? '',
         retiredPendingIds,
+        adjusted,
     };
 }
 
@@ -809,8 +826,16 @@ export async function getAd(id: string): Promise<SubmittedAd | null> {
 
 /** מיפוי אחיד של שדות דף הנחיתה מגוף בקשה — משותף לשליחה חדשה
  *  (/api/ads/submit) ולעריכה בידי הבעלים (PUT /api/ads/[id]). */
-export function normalizeLanding(raw: unknown): Partial<AdLanding> {
+export function normalizeLanding(raw: unknown, adjusted?: string[]): Partial<AdLanding> {
     const l = (raw ?? {}) as Record<string, any>;
+    // כתובת האתר כפי שהוקלדה בידי אדם: בלי https:// (my-site.co.il) או בתוך טקסט
+    // שהודבק. בלי התאמה safeHttpUrl בקריאה מוריד אותה בשקט, והדף עולה בלי קישור
+    // לאתר. מה שלא ניתן לקרוא ככתובת לא נשמר, ומודיעים לאדמין (adjusted).
+    const websiteRaw = String(l.website ?? '').trim();
+    const website = normalizeUrl(websiteRaw);
+    if (websiteRaw && website !== websiteRaw) {
+        adjusted?.push(website ? 'אתר (תוקן לכתובת תקינה)' : 'אתר (לא נשמר — לא זוהה כקישור)');
+    }
     return {
         headline: l.headline ?? '',
         pitch: l.pitch ?? '',
@@ -820,7 +845,7 @@ export function normalizeLanding(raw: unknown): Partial<AdLanding> {
         uniqueness: l.uniqueness ?? '',
         phone: l.phone ?? '',
         whatsapp: l.whatsapp ?? '',
-        website: l.website ?? '',
+        website,
         email: l.email ?? '',
         address: l.address ?? '',
         hours: l.hours ?? '',
@@ -873,7 +898,7 @@ export async function updateAdContent(
         adStyle?: unknown;
         landing?: Partial<AdLanding>;
     },
-): Promise<void> {
+): Promise<string[]> {
     const row = await findRow(id);
     if (!row) throw new Error('not an ad of this site');
     const existingLanding = (row.landing ?? {}) as Record<string, any>;
@@ -904,19 +929,21 @@ export async function updateAdContent(
     }
     // חותם תמונות טרי — מחושב על ה-landing הממוזג, אחרי החלפת התמונות
     mergedLanding._imgV = stampOf(logo, mainImage, mergedLanding as Record<string, any>);
-    await strapiPut(`${ENDPOINT}/${encodeURIComponent(id)}`, {
-        data: {
-            title: patch.title,
-            subtitle: patch.subtitle ?? '',
-            hover_text: patch.hoverText ?? '',
-            cta: patch.cta ?? '',
-            gradient: patch.gradient ?? row.gradient ?? '',
-            logo,
-            main_image: mainImage,
-            landing: mergedLanding,
-        },
-    });
+    const data: Record<string, unknown> = {
+        title: patch.title,
+        subtitle: patch.subtitle ?? '',
+        hover_text: patch.hoverText ?? '',
+        cta: patch.cta ?? '',
+        gradient: patch.gradient ?? row.gradient ?? '',
+        logo,
+        main_image: mainImage,
+        landing: mergedLanding,
+    };
+    const adjusted = fitStringColumns(data, AD_STRING_COLUMNS);
+    if (adjusted.length) console.warn('adsStore: edit fields fitted to 255:', adjusted.join(', '));
+    await strapiPut(`${ENDPOINT}/${encodeURIComponent(id)}`, { data });
     invalidateAdsCache();
+    return adjusted;
 }
 
 /** כל המודעות למסך האדמין (ממתינות + מאושרות + נדחות).

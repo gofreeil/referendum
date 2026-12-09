@@ -57,7 +57,7 @@ export const actions: Actions = {
 		}
 
 		const target = await getUserSlim(userId);
-		if (!target) return fail(404, { error: 'המשתמש לא נמצא' });
+		if (!target) return fail(404, { error: 'המשתמש לא נמצא (או ששרת המשתמשים לא זמין כרגע)' });
 
 		// הגנות: לא משנים את עצמך (נעילה-עצמית בטעות) ולא את בעל האתר.
 		// ההשוואה גם לפי אימייל — בכניסת OAuth מזהה הסשן אינו מזהה ה-Strapi.
@@ -80,6 +80,11 @@ export const actions: Actions = {
 		try {
 			await setUserRole(userId, role);
 		} catch (e) {
+			// בלי זה הכשל נראה רק למנהל שלחץ, ולא ביומן
+			console.error(
+				'[admin/admins] setRole failed',
+				JSON.stringify({ userId, role, error: e instanceof Error ? e.message.slice(0, 200) : String(e) })
+			);
 			return fail(502, {
 				error: 'עדכון התפקיד נכשל: ' + (e instanceof Error ? e.message.slice(0, 160) : '')
 			});

@@ -32,10 +32,11 @@
     </div>
 
     <!-- תוצאת קיצור ניהול (אישור/דחייה/השהיה...) — מעל הרשימה -->
+    <!-- דביק: הכפתור שנלחץ יכול להיות עמוק ברשימה, והתוצאה חייבת להיות בטווח הראייה -->
     {#if form?.message}
-        <p class="mb-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-sm font-bold text-emerald-200">{form.message}</p>
+        <p role="status" class="sticky top-[calc(var(--header-height,90px)+0.5rem)] z-40 mb-4 rounded-xl border border-emerald-500/40 bg-emerald-950 px-4 py-2.5 text-sm font-bold text-emerald-200">{form.message}</p>
     {:else if form?.error}
-        <p class="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-sm font-bold text-rose-200">{form.error}</p>
+        <p role="alert" class="sticky top-[calc(var(--header-height,90px)+0.5rem)] z-40 mb-4 rounded-xl border border-rose-500/40 bg-rose-950 px-4 py-2.5 text-sm font-bold text-rose-200">{form.error}</p>
     {/if}
 
     {#if data.loadFailed}

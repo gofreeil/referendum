@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { revealFeedback } from '$lib/formFeedback';
 
 	let { data, form } = $props();
 
@@ -7,6 +8,8 @@
 	let confirm = $state('');
 	let show = $state(false);
 	let loading = $state(false);
+	/** מה לתקן לפי הבדיקה שלנו, או תקלת רשת — ליד הכפתור (בלי בועת הדפדפן ובלי כפתור "מת") */
+	let localError = $state('');
 
 	// מד חוזק פשוט: אורך + גיוון. לא חוסם דבר (המינימום היחיד הוא 6 תווים) - רק מכוון לסיסמה טובה יותר.
 	const strength = $derived.by(() => {
@@ -21,7 +24,6 @@
 	const LABELS = ['', 'חלשה', 'סבירה', 'טובה', 'חזקה'];
 	const BAR = ['bg-white/10', 'bg-red-500', 'bg-amber-500', 'bg-lime-500', 'bg-green-500'];
 	const mismatch = $derived(confirm.length > 0 && password !== confirm);
-	const canSubmit = $derived(password.length >= 6 && password === confirm && !loading);
 	const invalidLink = $derived(!data.code || !!form?.expired);
 </script>
 
@@ -52,14 +54,37 @@
 				<p class="mt-2 text-sm leading-relaxed text-gray-400">נשאר רק לבחור סיסמה — ומיד אחרי זה תהיו מחוברים.</p>
 			</div>
 
+			<!-- novalidate + בדיקה שלנו: כפתור מושבת בלי הסבר ובועת required שלא מוצגת בדפדפני-פנים
+			     של וואטסאפ/טלגרם נראים כ"לחצתי ולא קרה כלום". ההודעה ליד הכפתור (reset-feedback). -->
 			<form
 				method="POST"
 				class="space-y-4"
-				use:enhance={() => {
+				novalidate
+				use:enhance={({ cancel }) => {
+					if (password.length < 6) {
+						localError = `הסיסמה קצרה מדי — צריך לפחות 6 תווים (יש ${password.length}).`;
+						revealFeedback('reset-feedback');
+						return cancel();
+					}
+					if (password !== confirm) {
+						localError = 'שתי הסיסמאות לא זהות. הקלידו את אותה סיסמה בשני השדות.';
+						revealFeedback('reset-feedback');
+						return cancel();
+					}
+					localError = '';
 					loading = true;
-					return async ({ update }) => {
-						await update({ reset: false });
-						loading = false;
+					return async ({ result, update }) => {
+						try {
+							// תקלת רשת / שרת שלא ענה: update() היה מרנדר דף שגיאה ומוחק את מה שהוקלד
+							if (result.type === 'error') {
+								localError = 'הבקשה לא הגיעה לשרת (תקלת רשת). בדקו את החיבור ונסו שוב — הסיסמה שהקלדתם נשמרה בטופס.';
+							} else {
+								await update({ reset: false });
+							}
+							await revealFeedback('reset-feedback');
+						} finally {
+							loading = false;
+						}
 					};
 				}}
 			>
@@ -75,6 +100,7 @@
 							bind:value={password}
 							autocomplete="new-password"
 							minlength="6"
+							maxlength="72"
 							placeholder="לפחות 6 תווים"
 							autofocus
 							required
@@ -116,16 +142,16 @@
 				</label>
 				{#if mismatch}<p role="alert" class="-mt-2 text-sm text-red-400">הסיסמאות עדיין לא זהות</p>{/if}
 
-				{#if form?.error}
-					<div role="alert" class="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
-						{form.error}
+				{#if localError || form?.error}
+					<div id="reset-feedback" role="alert" class="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
+						{localError || form?.error}
 					</div>
 				{/if}
 
 				<button
 					type="submit"
-					disabled={!canSubmit}
-					class="w-full rounded-2xl bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 px-4 py-3.5 font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-50"
+					disabled={loading}
+					class="w-full rounded-2xl bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 px-4 py-3.5 font-bold text-white transition disabled:cursor-wait disabled:opacity-60"
 				>
 					{loading ? 'שומר…' : 'שמירת הסיסמה והתחברות'}
 				</button>

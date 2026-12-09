@@ -42,6 +42,23 @@ function isContentTypeError(status: number, text: string): boolean {
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+/**
+ * כתיבה שנכשלה ב-5xx של Strapi: ניסיון חוזר אחד אחרי 1.5 שניות, ורק אז מדווחים
+ * על כשל. תקלה רגעית של המאגר לא צריכה להפיל הגשה שלמה. 4xx (ולא-5xx בכלל, כמו
+ * 413) לא מנסים שוב — הם לא יתוקנו מעצמם. הניסיון נרשם ביומן.
+ */
+export async function retryOn5xx<T>(label: string, fn: () => Promise<T>): Promise<T> {
+    try {
+        return await fn();
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        if (!/→ 5\d\d/.test(msg)) throw e;
+        console.warn(`[strapi] 5xx on ${label}, retrying once:`, msg.slice(0, 160));
+        await delay(1500);
+        return fn();
+    }
+}
+
 export async function strapiGet<T = unknown>(
     path: string,
     params?: Record<string, string>,

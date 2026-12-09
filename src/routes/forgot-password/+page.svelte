@@ -1,10 +1,30 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { revealFeedback } from '$lib/formFeedback';
 
 	let { data, form } = $props();
 
 	let email = $state(data.email || '');
 	let loading = $state(false);
+	/** תקלת רשת: הטופס נשאר מלא וההודעה ליד הכפתור (update() על תוצאת error מרנדר דף שגיאה) */
+	let netError = $state('');
+
+	const submitFn = () => {
+		loading = true;
+		netError = '';
+		return async ({ result, update }: { result: { type: string }; update: (o?: { reset?: boolean }) => Promise<void> }) => {
+			try {
+				if (result.type === 'error') {
+					netError = 'הבקשה לא הגיעה לשרת (תקלת רשת). בדקו את החיבור ונסו שוב — מה שהקלדתם נשמר.';
+				} else {
+					await update({ reset: false });
+				}
+				await revealFeedback('forgot-feedback');
+			} finally {
+				loading = false;
+			}
+		};
+	};
 	// בפועל השרת מגביל לשליחה אחת ל-45 שניות לכתובת; מעט מעל כדי שהלחיצה החוזרת תמיד תשלח.
 	const COOLDOWN = 50;
 	let cooldown = $state(0);
@@ -78,13 +98,7 @@
 				<form
 					method="POST"
 					action="?/send"
-					use:enhance={() => {
-						loading = true;
-						return async ({ update }) => {
-							await update({ reset: false });
-							loading = false;
-						};
-					}}
+					use:enhance={submitFn}
 				>
 					<input type="hidden" name="email" value={sentTo} />
 					<button
@@ -96,9 +110,9 @@
 					</button>
 				</form>
 
-				{#if form?.error}
-					<div role="alert" class="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
-						{form.error}
+				{#if netError || form?.error}
+					<div id="forgot-feedback" role="alert" class="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
+						{netError || form?.error}
 					</div>
 				{/if}
 
@@ -115,17 +129,14 @@
 					</p>
 				</div>
 
+				<!-- novalidate: בדפדפני-פנים של וואטסאפ/טלגרם בועת ה-required לא מוצגת. השרת בודק את
+				     הכתובת ומחזיר הסבר שמוצג ליד הכפתור (forgot-feedback). -->
 				<form
 					method="POST"
 					action="?/send"
 					class="space-y-4"
-					use:enhance={() => {
-						loading = true;
-						return async ({ update }) => {
-							await update({ reset: false });
-							loading = false;
-						};
-					}}
+					novalidate
+					use:enhance={submitFn}
 				>
 					<label class="block">
 						<span class="mb-1.5 block text-sm text-gray-300">האימייל שלכם</span>
@@ -144,9 +155,9 @@
 						/>
 					</label>
 
-					{#if form?.error}
-						<div role="alert" class="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
-							{form.error}
+					{#if netError || form?.error}
+						<div id="forgot-feedback" role="alert" class="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
+							{netError || form?.error}
 						</div>
 					{/if}
 

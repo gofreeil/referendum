@@ -1,10 +1,11 @@
-import { SvelteKitAuth } from '@auth/sveltekit';
+import { SvelteKitAuth, CredentialsSignin } from '@auth/sveltekit';
 import Google from '@auth/sveltekit/providers/google';
 import Facebook from '@auth/sveltekit/providers/facebook';
 import Credentials from '@auth/sveltekit/providers/credentials';
 import type { Handle } from '@sveltejs/kit';
 import {
 	strapiLogin,
+	StrapiAuthError,
 	getStrapiMe,
 	getOrCreateStrapiJwt,
 	readCookie,
@@ -18,6 +19,29 @@ const AUTH_GOOGLE_ID       = process.env.AUTH_GOOGLE_ID       ?? '';
 const AUTH_GOOGLE_SECRET   = process.env.AUTH_GOOGLE_SECRET   ?? '';
 const AUTH_FACEBOOK_ID     = process.env.AUTH_FACEBOOK_ID     ?? '';
 const AUTH_FACEBOOK_SECRET = process.env.AUTH_FACEBOOK_SECRET ?? '';
+
+// סיבות כניסה שנכשלה שהמשתמש צריך לדעת עליהן. בלי זה כל כשל נראה כ"אימייל או סיסמה
+// שגויים" — גם כש-Strapi לא ענה, והמשתמש מחליף סיסמה בלי סיבה. ה-code עובר ללקוח
+// ב-?code= (signIn(..., {redirect:false}).code) ולכן מכיל רק מילת מפתח, בלי פרטים.
+// ה-code נקבע אחרי super() כי הבנאי של CredentialsSignin קובע את ברירת המחדל שלו.
+class LoginUnavailable extends CredentialsSignin {
+	constructor() {
+		super();
+		this.code = 'service_unavailable';
+	}
+}
+class LoginUnconfirmed extends CredentialsSignin {
+	constructor() {
+		super();
+		this.code = 'email_unconfirmed';
+	}
+}
+class LoginBlocked extends CredentialsSignin {
+	constructor() {
+		super();
+		this.code = 'account_blocked';
+	}
+}
 
 // ============================================================
 // אם AUTH_SECRET חסר — לא לאתחל SvelteKitAuth (מונע 500 בכל בקשה).
@@ -48,7 +72,16 @@ const providers = [
 					email: user.email ?? emailLc,
 					strapiJwt: jwt
 				} as { id: string; name: string; email: string; strapiJwt: string };
-			} catch {
+			} catch (err) {
+				const status = err instanceof StrapiAuthError ? err.status : 0;
+				const detail = err instanceof StrapiAuthError ? err.detail : String(err).slice(0, 120);
+				// יומן בלי אימייל וסיסמה — רק מה שנכשל; הלוג של Vercel נמחק מהר
+				console.warn('[auth] credentials login failed', JSON.stringify({ status, detail }));
+				// Strapi לא זמין/איטי/קרס: זו לא טעות של המשתמש
+				if (status === 0 || status === 429 || status >= 500) throw new LoginUnavailable();
+				// הסיסמה נכונה (Strapi בודק אותה קודם) אבל החשבון לא נכנס — אומרים למה
+				if (/not confirmed/i.test(detail)) throw new LoginUnconfirmed();
+				if (/blocked/i.test(detail)) throw new LoginBlocked();
 				return null;
 			}
 		}

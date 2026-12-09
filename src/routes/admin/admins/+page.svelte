@@ -126,15 +126,20 @@
 			עם טוקן API של ה-Strapi המשותף (כמו באתר האינדקס).
 		</div>
 	{:else}
+		<!-- דביקים: הכפתור שנלחץ יכול להיות עמוק ברשימה, והתוצאה חייבת להיות בטווח הראייה -->
 		{#if form?.success}
 			<div
-				class="mb-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-center text-emerald-300"
+				role="status"
+				class="sticky top-[calc(var(--header-height,90px)+0.5rem)] z-40 mb-4 rounded-xl border border-emerald-500/30 bg-emerald-950 p-3 text-center text-emerald-300"
 			>
 				✓ {form.message}
 			</div>
 		{/if}
 		{#if form?.error}
-			<div class="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-center text-red-300">
+			<div
+				role="alert"
+				class="sticky top-[calc(var(--header-height,90px)+0.5rem)] z-40 mb-4 rounded-xl border border-red-500/30 bg-red-950 p-3 text-center text-red-300"
+			>
 				{form.error}
 			</div>
 		{/if}

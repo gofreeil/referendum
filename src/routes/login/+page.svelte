@@ -2,13 +2,28 @@
 	import FirstTimeTip from '$lib/components/FirstTimeTip.svelte';
 	import PasswordInput from '$lib/components/PasswordInput.svelte';
 	import { signIn } from '@auth/sveltekit/client';
+	import { invalidFields, describeInvalid, revealFeedback } from '$lib/formFeedback';
 
 	let { data } = $props();
 
-	let email = $state('');
+	// svelte-ignore state_referenced_locally
+	let email = $state(data.email ?? '');
 	let password = $state('');
 	let loading = $state<'google' | 'facebook' | 'credentials' | 'sso' | null>(null);
 	let err = $state<string | null>(null);
+	/** קוד הכשל מהשרת (credentials / service_unavailable / ...) — קובע איזו הודעה ופעולה מוצגות */
+	let errCode = $state<string | null>(null);
+	/** מה חסר/לא תקין לפי הבדיקה שלנו (בלי בועת הדפדפן, שלא מוצגת בדפדפני-פנים של וואטסאפ/טלגרם) */
+	let problems = $state<string[]>([]);
+	let formEl = $state<HTMLFormElement | null>(null);
+
+	const LABELS: Record<string, string> = { email: 'אימייל', password: 'סיסמה' };
+	// סיבות כניסה שנכשלה שאינן "סיסמה שגויה" (ראו src/auth.ts)
+	const REASONS: Record<string, string> = {
+		service_unavailable: 'שרת ההתחברות לא זמין כרגע, וזו לא טעות שלכם. נסו שוב בעוד רגע.',
+		email_unconfirmed: 'האימייל עדיין לא אושר. חפשו במייל (גם בספאם) את הקישור לאישור, לחצו עליו ואז התחברו.',
+		account_blocked: 'החשבון הזה חסום. כתבו לאדמין בוואטסאפ ונבדוק.'
+	};
 
 	// האימייל שהוקלד נשלח לדף השחזור - לא צריך להקליד אותו פעמיים.
 	// כפתור וואטסאפ לאדמין הרשת - למי שנתקע עם הסיסמה/הכניסה
@@ -35,19 +50,44 @@
 
 	async function credentials(e: Event) {
 		e.preventDefault();
+		if (loading) return;
+		// הבדיקה שלנו במקום בועת הדפדפן: בדפדפני-פנים של וואטסאפ/טלגרם היא לא מוצגת,
+		// והלחיצה נראית כאילו לא עשתה כלום
+		const bad = invalidFields(formEl);
+		if (bad.length) {
+			problems = describeInvalid(bad, LABELS);
+			err = null;
+			revealFeedback('login-feedback', bad[0]);
+			return;
+		}
+		problems = [];
 		loading = 'credentials';
 		err = null;
-		const res = await signIn('credentials', {
-			email: email.trim().toLowerCase(),
-			password,
-			redirect: false,
-			callbackUrl: data.redirectTo || '/'
-		});
-		if (res?.error) {
-			err = 'אימייל או סיסמה שגויים';
-			loading = null;
-		} else {
-			window.location.href = withWelcome(data.redirectTo || '/');
+		errCode = null;
+		let navigating = false;
+		try {
+			const res = await signIn('credentials', {
+				email: email.trim().toLowerCase(),
+				password,
+				redirect: false,
+				callbackUrl: data.redirectTo || '/'
+			});
+			if (res?.error) {
+				errCode = res.code ?? 'credentials';
+				err = REASONS[errCode] ?? 'אימייל או סיסמה שגויים';
+				await revealFeedback('login-feedback');
+			} else {
+				navigating = true;
+				window.location.href = withWelcome(data.redirectTo || '/');
+			}
+		} catch {
+			// תקלת רשת: בלי זה הכפתור נשאר "מתחבר..." לתמיד
+			errCode = 'network';
+			err = 'לא הצלחנו להגיע לשרת (תקלת רשת). בדקו את החיבור ונסו שוב.';
+			await revealFeedback('login-feedback');
+		} finally {
+			// בכניסה מוצלחת הדף עובר הלאה — הכפתור נשאר נעול עד אז
+			if (!navigating) loading = null;
 		}
 	}
 
@@ -79,15 +119,9 @@
 			<p class="mt-1 text-sm text-gray-400">התחברו לחשבון יוצאים לחירות שלכם</p>
 		</div>
 
-		{#if err || data.error}
+		{#if data.error}
 			<div class="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-400">
-				{err ?? 'שגיאה בהתחברות. נסו שוב.'}
-				{#if err}
-					<ul class="mt-2 list-disc space-y-1 pr-5 text-right text-xs leading-relaxed text-gray-300">
-						<li>נרשמתם בעבר עם <strong>Google</strong> או <strong>Facebook</strong>? אז אין לכם סיסמה — היכנסו עם הכפתורים שלמעלה.</li>
-						<li>שכחתם את הסיסמה? <a href={forgotHref} class="font-bold text-purple-300 underline">שלחו לי קישור לבחירת סיסמה חדשה</a></li>
-					</ul>
-				{/if}
+				שגיאה בהתחברות. נסו שוב.
 			</div>
 		{/if}
 
@@ -180,16 +214,22 @@
 			<div class="h-px flex-1 bg-white/10"></div>
 		</div>
 
-		<form onsubmit={credentials} class="space-y-4">
+		<form onsubmit={credentials} novalidate bind:this={formEl} class="space-y-4">
 			<input
 				type="email"
+				name="email"
 				required
 				bind:value={email}
 				placeholder="אימייל"
 				autocomplete="email"
+				inputmode="email"
+				maxlength="254"
+				autocapitalize="none"
+				spellcheck="false"
 				class="w-full rounded-xl border border-white/10 bg-[#1e293b] px-4 py-3 text-white placeholder-gray-500 focus:border-purple-500 focus:outline-none"
 			/>
 			<PasswordInput
+				name="password"
 				required
 				bind:value={password}
 				placeholder="סיסמה"
@@ -200,6 +240,27 @@
 				<a href={forgotHref} class="text-sm text-purple-400 hover:text-purple-300">שכחתי סיסמה</a>
 				<a href={waHref} target="_blank" rel="noopener noreferrer" class="ms-3 text-sm text-emerald-400 hover:text-emerald-300">💬 נתקלת בבעיה? כתבו לאדמין בוואטסאפ</a>
 			</div>
+			<!-- המשוב ליד הכפתור ובטווח הראייה: כל הכרטיס ארוך, ושגיאה בראשו הייתה מחוץ למסך -->
+			{#if problems.length || err}
+				<div id="login-feedback" role="alert" class="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+					{#if problems.length}
+						<p class="font-bold">צריך להשלים לפני ההתחברות:</p>
+						<ul class="mt-1 list-inside list-disc">
+							{#each problems as p (p)}<li>{p}</li>{/each}
+						</ul>
+					{:else}
+						<p class="text-center">{err}</p>
+						{#if errCode === 'credentials'}
+							<ul class="mt-2 list-disc space-y-1 pr-5 text-right text-xs leading-relaxed text-gray-300">
+								<li>נרשמתם בעבר עם <strong>Google</strong> או <strong>Facebook</strong>? אז אין לכם סיסמה — היכנסו עם הכפתורים שלמעלה.</li>
+								<li>שכחתם את הסיסמה? <a href={forgotHref} class="font-bold text-purple-300 underline">שלחו לי קישור לבחירת סיסמה חדשה</a></li>
+							</ul>
+						{:else if errCode === 'email_unconfirmed' || errCode === 'account_blocked'}
+							<p class="mt-2 text-center"><a href={waHref} target="_blank" rel="noopener noreferrer" class="font-bold text-emerald-400 underline">💬 כתבו לאדמין בוואטסאפ</a></p>
+						{/if}
+					{/if}
+				</div>
+			{/if}
 			<button
 				type="submit"
 				disabled={loading === 'credentials'}

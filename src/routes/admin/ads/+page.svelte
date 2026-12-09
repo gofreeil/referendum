@@ -283,10 +283,10 @@
         <div class="admin-alert error">שרת התוכן אינו זמין כרגע — נסו לרענן בעוד רגע.</div>
     {/if}
     {#if form?.message}
-        <div class="admin-alert ok">{form.message}</div>
+        <div class="admin-alert ok" role="status">{form.message}</div>
     {/if}
     {#if form?.error}
-        <div class="admin-alert error">{form.error}</div>
+        <div class="admin-alert error" role="alert">{form.error}</div>
     {/if}
 
     <!-- ═══ 1. לוח המלאי — תפוסה ופניוּת ═══ -->
@@ -1133,7 +1133,11 @@
         text-align: center;
     }
 
+    /* דביק: המנהל לוחץ על כפתור עמוק בדף ארוך, והתוצאה (במיוחד כשל) חייבת להיות בטווח הראייה */
     .admin-alert {
+        position: sticky;
+        top: calc(var(--header-height, 90px) + 0.5rem);
+        z-index: 40;
         border-radius: 0.75rem;
         padding: 0.75rem 1rem;
         font-size: 0.9rem;
@@ -1142,12 +1146,12 @@
         text-align: center;
     }
     .admin-alert.ok {
-        background: rgba(34, 197, 94, 0.12);
+        background: linear-gradient(rgba(34, 197, 94, 0.12), rgba(34, 197, 94, 0.12)), #0f1626;
         border: 1px solid rgba(34, 197, 94, 0.35);
         color: #86efac;
     }
     .admin-alert.error {
-        background: rgba(239, 68, 68, 0.12);
+        background: linear-gradient(rgba(239, 68, 68, 0.12), rgba(239, 68, 68, 0.12)), #0f1626;
         border: 1px solid rgba(239, 68, 68, 0.35);
         color: #fca5a5;
     }
