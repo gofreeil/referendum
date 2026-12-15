@@ -15,6 +15,19 @@
     import { DEFAULT_OG_IMAGE } from '$lib/seo';
 
     let { children, data } = $props();
+
+    // "התחבר כ…" מהתפריט המהיר בנייד: הבחירה נפתחת בפס הצף (ViewAsUser.svelte), ואורח — מיד.
+    // השרת (/api/view-as) מחליף את הסשן ומאמת את ההרשאה בכל בקשה.
+    async function viewAsGuest() {
+        const res = await fetch('/api/view-as', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'guest' })
+        }).catch(() => null);
+        const out = res ? await res.json().catch(() => null) : null;
+        if (!res?.ok || !out?.success) return alert(out?.message || 'לא הצלחנו לעבור לתצוגת אורח — בדקו את החיבור ונסו שוב');
+        location.href = '/';
+    }
 </script>
 
 <svelte:head>
@@ -43,11 +56,29 @@
 <WelcomeScreen />
 
 <MobileAdsDrawer />
-<!-- מתג "כניסה כמשתמש רגיל" למנהלים (צף בפינה) -->
-<ViewAsUser uid={data.user?.id} />
+<!-- "התחבר כ…" למנהלים (צף בפינה): בצפייה — בשם מי צופים, וחזרה -->
+<ViewAsUser admin={data.isAdmin} />
 <ProfileQuickMenu
-	items={data.user ? [{ href: '/profile', icon: '👤', label: 'האזור האישי' }, { href: '/advertise/manage', icon: '📢', label: 'הפרסומות שלי' }, { href: '/about', icon: 'ℹ️', label: 'אודות' }] : []}
-	adminItems={[{ href: '/admin', icon: '🛡️', label: 'ניהול' }, { href: '/admin/ads', icon: '📢', label: 'ניהול פרסומות' }, { href: '/admin/admins', icon: '👥', label: 'מנהלים' }]} userToggle={{ guest: true, uid: data.user?.id }}
+	items={data.user
+		? [
+				{ href: '/profile', icon: '👤', label: 'האזור האישי' },
+				{ href: '/advertise/manage', icon: '📢', label: 'הפרסומות שלי' },
+				{ href: '/about', icon: 'ℹ️', label: 'אודות' },
+				...(data.isAdmin
+					? [
+							{ href: '/admin', icon: '🛡️', label: 'ניהול' },
+							{ href: '/admin/ads', icon: '📢', label: 'ניהול פרסומות' },
+							{ href: '/admin/admins', icon: '👥', label: 'מנהלים' }
+						]
+					: [])
+			]
+		: []}
+	views={data.isAdmin
+		? [
+				{ icon: '👥', label: 'התחבר כ…', pick: () => dispatchEvent(new Event('view-as:open')) },
+				{ icon: '👻', label: 'הכנס כאורח', pick: viewAsGuest }
+			]
+		: []}
 />
 
 <div class="min-h-screen flex flex-col bg-[#0f172a]">

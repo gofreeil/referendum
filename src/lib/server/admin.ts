@@ -12,8 +12,9 @@
 
 import { error, redirect } from '@sveltejs/kit';
 import type { Session } from '@auth/sveltekit';
-import { viewingAsUser, viewingAsAdmin } from './viewAs';
-import { STRAPI_URL, getStrapiMe, bestStrapiName, friendlyName } from './strapiAuth';
+import { STRAPI_URL, bestStrapiName, friendlyName } from './strapiAuth';
+import { strapiUserOf } from './sessionUser';
+import { isViewingAsOther } from './viewAs';
 
 export const OWNER_EMAIL = 'yahavanter@gmail.com';
 const STRAPI_TOKEN = process.env.STRAPI_TOKEN ?? '';
@@ -40,20 +41,14 @@ export interface AdminContext {
 
 /**
  * התפקיד של המשתמש המחובר: בעל האתר תמיד סופר-אדמין (גם בלי טוקן וגם אם
- * Strapi לא זמין); אחרת לפי app_role על הרשומה המשותפת, דרך ה-JWT שבסשן.
+ * Strapi לא זמין); אחרת לפי app_role על הרשומה המשותפת, דרך ה-JWT שבסשן
+ * (ב"התחבר כ…" — הרשומה של האדם הנבחר לפי מזהה, sessionUser.ts).
  */
 export async function resolveRole(session: Session | null): Promise<AdminRole | null> {
-    const role = await actualRole(session);
-    return role === 'super_admin' && viewingAsAdmin() ? 'ref_admin' : role;
-}
-
-async function actualRole(session: Session | null): Promise<AdminRole | null> {
 	const u = session?.user;
 	if (!u) return null;
-	if (viewingAsUser()) return null; // מנהל/ת במצב "תצוגת משתמש רגיל"
 	if ((u.email ?? '').trim().toLowerCase() === OWNER_EMAIL) return 'super_admin';
-	if (!u.strapiJwt) return null;
-	const me = await getStrapiMe(u.strapiJwt);
+	const me = await strapiUserOf(session);
 	if (me?.app_role === 'super_admin') return 'super_admin';
 	if (me?.app_role === 'ref_admin') return 'ref_admin';
 	return null;
@@ -88,6 +83,11 @@ export function hasAdminToken(): boolean {
 }
 
 async function api(path: string, init: RequestInit = {}): Promise<unknown> {
+	// "התחבר כ…" (viewAs.ts) — צפייה בשם אדם אחר לקריאה בלבד: שום כתיבה לא יוצאת (רשת ביטחון מתחת ל-hook)
+	if (init.method && init.method !== 'GET' && isViewingAsOther()) {
+		console.info(`[view-as] read-only: skipped ${init.method} ${path}`);
+		throw new Error(`[view-as] read-only: ${init.method} ${path} not sent`);
+	}
 	const res = await fetch(STRAPI_URL + path, {
 		...init,
 		headers: {
