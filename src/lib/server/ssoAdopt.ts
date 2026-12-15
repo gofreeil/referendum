@@ -39,11 +39,11 @@ export const ssoAutoAdopt: Handle = async ({ event, resolve }) => {
 		clearSharedCookie(cookies, url.hostname);
 		markSignedOut(cookies, url);
 		cookies.delete(TRIED_COOKIE, { path: '/' });
-		// "התחבר כ…" נמשך עד ההתנתקות — אחרי כניסה מחדש רואים את התצוגה האמיתית
+		// "צפה כ…" נמשך עד ההתנתקות — אחרי כניסה מחדש רואים את התצוגה האמיתית
 		setViewAs(cookies, null);
 		return resolve(event);
 	}
-	// מנהל/ת ב"התחבר כ…" / "הכנס כאורח" (viewAs.ts) — העוגייה המשותפת היא של המנהל/ת, לא מאמצים ממנה
+	// מנהל/ת ב"צפה כגולש מחובר" / "הכנס כאורח" (viewAs.ts) — העוגייה המשותפת היא של המנהל/ת, לא מאמצים ממנה
 	if (cookies.get(VIEW_AS_COOKIE) || LEGACY_VIEW_COOKIES.some((c) => cookies.get(c))) return resolve(event);
 
 	// רק ניווט HTML רגיל (לא תמונות/API/בקשות נתונים של הקליינט)

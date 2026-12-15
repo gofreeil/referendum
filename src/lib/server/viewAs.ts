@@ -1,13 +1,13 @@
 // ============================================================
-// viewAs.ts — "התחבר כ…" למנהלים: רואים את האתר *בדיוק* כמו אדם אחר.
+// viewAs.ts — "צפה כ…" למנהלים: רואים את האתר *בדיוק* כמו גולש מחובר רגיל או כמו אורח.
 //
-// אין כאן מסכות ואין קוד מיוחד בדפים. hooks.server.ts מחליף את הסשן עצמו:
-//   'guest'  — אין סשן בכלל (כמו מבקר שלא התחבר)
-//   'u:<id>' — הסשן הוא של האדם הנבחר (זהותו, תפקידו, הפרסומות שלו),
-//              כך שכל דף, כל API וכל בדיקת הרשאה רואים אותו ולא את המנהל/ת.
-// הצפייה בשם אדם אחר לקריאה בלבד: כל בקשת שינוי נחסמת ב-hook עם הסבר,
+// שני מצבים בלבד (אין צפייה בשם אדם מסוים). hooks.server.ts מחליף את הסשן עצמו:
+//   'member' — הסשן הוא של החשבון המשותף "גולש לדוגמה" (viewAsAuth.ts): חבר/ה רגיל/ה,
+//              בלי תפקידים ובלי תוכן, כך שכל דף, API ובדיקת הרשאה רואים גולש מחובר רגיל;
+//   'guest'  — אין סשן בכלל (כמו מבקר שלא התחבר).
+// הצפייה כגולש מחובר לקריאה בלבד: כל בקשת שינוי נחסמת ב-hook עם הסבר,
 // וכל כתיבה ל-Strapi באותה בקשה נעצרת ב-strapiClient (רשת ביטחון).
-// הבחירה: הפס הצף ViewAsUser.svelte → /api/view-as; האימות: viewAsAuth.ts.
+// הבחירה: הפס הצף ViewAsUser.svelte ותפריט הפרופיל → /api/view-as.
 // החוזה המשותף לכל אתרי הרשת: ~/.claude/patterns/view-as.md
 // הקובץ בלי תלויות בשרת, כדי ש-strapiClient יוכל לייבא אותו בלי מעגל.
 // ============================================================
@@ -16,55 +16,51 @@ import type { Cookies } from '@sveltejs/kit';
 import { getRequestEvent } from '$app/server';
 
 export const VIEW_AS_COOKIE = 'view_as';
-/** עוגייה קריאה בדפדפן (לא httpOnly): צפייה פעילה — 'guest' או 'u' */
+/** עוגייה קריאה בדפדפן (לא httpOnly): צפייה פעילה — 'member' או 'guest' */
 export const VIEW_AS_ON_COOKIE = 'view_as_on';
-/** עוגיית הגרסה הקודמת (מסכת תפקיד "משתמש רגיל" / "אדמין" / אורח) — נמחקת כשנראית */
-export const LEGACY_VIEW_COOKIES = ['view_as_user'] as const;
+/** עוגיות של גרסאות קודמות (מסכת תפקיד / צפייה בשם אדם) — נמחקות כשנראות */
+export const LEGACY_VIEW_COOKIES = ['view_as_user', 'view_as_mm', 'super_view_role', 'role_sim_active'] as const;
 export const VIEW_AS_MAX_AGE = 60 * 60 * 12;
 
-export type ViewAsChoice = { guest: true } | { guest: false; id: string };
+export type ViewAsMode = 'member' | 'guest';
 
-/** ערך העוגייה → הבחירה (null = התצוגה האמיתית / ערך לא מוכר) */
-export function parseViewAs(value: string | undefined | null): ViewAsChoice | null {
-    if (value === 'guest') return { guest: true };
-    const id = value?.startsWith('u:') ? value.slice(2).trim() : '';
-    return id ? { guest: false, id } : null;
-}
+/** השם שמוצג בפס הצף */
+export const VIEW_AS_NAME: Record<ViewAsMode, string> = { member: 'גולש מחובר', guest: 'אורח' };
 
-export function viewAsValue(choice: ViewAsChoice): string {
-    return choice.guest ? 'guest' : `u:${choice.id}`;
+/** ערך העוגייה → המצב (null = התצוגה האמיתית; ערך אחר, כמו 'u:<id>' הישן, לא מוכר) */
+export function parseViewAs(value: string | undefined | null): ViewAsMode | null {
+    return value === 'member' || value === 'guest' ? value : null;
 }
 
 /** קובע/מוחק את שתי העוגיות יחד (null = חזרה לתצוגה האמיתית) */
-export function setViewAs(cookies: Cookies, choice: ViewAsChoice | null, secure = true): void {
-    if (!choice) {
+export function setViewAs(cookies: Cookies, mode: ViewAsMode | null, secure = true): void {
+    if (!mode) {
         cookies.delete(VIEW_AS_COOKIE, { path: '/' });
         cookies.delete(VIEW_AS_ON_COOKIE, { path: '/' });
         return;
     }
     const base = { path: '/', sameSite: 'lax' as const, secure, maxAge: VIEW_AS_MAX_AGE };
-    cookies.set(VIEW_AS_COOKIE, viewAsValue(choice), { ...base, httpOnly: true });
-    cookies.set(VIEW_AS_ON_COOKIE, choice.guest ? 'guest' : 'u', { ...base, httpOnly: false });
+    cookies.set(VIEW_AS_COOKIE, mode, { ...base, httpOnly: true });
+    cookies.set(VIEW_AS_ON_COOKIE, mode, { ...base, httpOnly: false });
 }
 
-/** האם הבקשה הנוכחית בצפייה בשם אדם אחר (לא אורח) — לקריאה בלבד */
-export function isViewingAsOther(): boolean {
+/** האם הבקשה הנוכחית בצפייה כגולש מחובר — לקריאה בלבד */
+export function isViewingAsMember(): boolean {
     try {
-        const v = getRequestEvent().locals.viewAs;
-        return !!v && !v.guest;
+        return getRequestEvent().locals.viewAs?.mode === 'member';
     } catch {
         return false; // מחוץ לבקשה (cron / build)
     }
 }
 
 /**
- * טוקן כניסה לאתר אחר ברשת נחתם תמיד בזהות האמיתית: בצפייה בשם אדם אחר — של המנהל/ת.
+ * טוקן כניסה לאתר אחר ברשת נחתם תמיד בזהות האמיתית: בצפייה — של המנהל/ת.
  * (כרגע אין באתר הזה טוקן כזה; מי שמוסיף אחד חותם דרך הפונקציה הזאת.)
  */
 export function signingEmail(email: string): string {
     try {
         const v = getRequestEvent().locals.viewAs;
-        if (v && !v.guest) return v.realEmail;
+        if (v) return v.realEmail;
     } catch {
         /* מחוץ לבקשה */
     }

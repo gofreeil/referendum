@@ -5,7 +5,7 @@
 // ============================================================
 
 import { env } from '$env/dynamic/private';
-import { isViewingAsOther } from './viewAs';
+import { isViewingAsMember } from './viewAs';
 
 export const STRAPI_URL = env.STRAPI_URL || 'https://api.gofreeil.com';
 const STRAPI_TOKEN = env.STRAPI_TOKEN ?? '';
@@ -43,7 +43,7 @@ function isContentTypeError(status: number, text: string): boolean {
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-/** "התחבר כ…" (viewAs.ts) — צפייה בשם אדם אחר לקריאה בלבד: שום כתיבה לא יוצאת בשמו/ה */
+/** "צפה כגולש מחובר" (viewAs.ts) — לקריאה בלבד: שום כתיבה לא יוצאת בזמן הצפייה */
 export class ViewAsReadOnlyError extends Error {
     constructor(method: string, path: string) {
         super(`[view-as] read-only: ${method} ${path} not sent`);
@@ -51,9 +51,9 @@ export class ViewAsReadOnlyError extends Error {
     }
 }
 
-/** רשת ביטחון מתחת ל-hook (שחוסם בקשות שינוי): כתיבה למאגר בזמן צפייה בשם אחר לא נשלחת */
+/** רשת ביטחון מתחת ל-hook (שחוסם בקשות שינוי): כתיבה למאגר בזמן צפייה כגולש מחובר לא נשלחת */
 function assertWritable(method: string, path: string): void {
-    if (isViewingAsOther()) {
+    if (isViewingAsMember()) {
         console.info(`[view-as] read-only: skipped ${method} ${path}`);
         throw new ViewAsReadOnlyError(method, path);
     }
@@ -194,6 +194,31 @@ export async function getStrapiMe(jwt: string): Promise<StrapiMe | null> {
         if (!res.ok) return null;
         return (await res.json()) as StrapiMe;
     } catch {
+        return null;
+    }
+}
+
+/**
+ * JWT אישי של משתמש קיים, מהבאקאנד (POST /api/sso/issue-jwt, מאומת ב-STRAPI_TOKEN — שרת-לשרת בלבד).
+ * לשימוש "צפה כגולש מחובר" (viewAsAuth.ts) בלבד. סוד: לא נרשם ביומן ולא יוצא לדפדפן.
+ */
+export async function issueUserJwt(email: string): Promise<{ jwt: string; userId: number } | null> {
+    if (!STRAPI_TOKEN) return null;
+    try {
+        const res = await fetch(STRAPI_URL + '/api/sso/issue-jwt', {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ email }),
+            signal: AbortSignal.timeout(10_000),
+        });
+        if (!res.ok) {
+            console.warn('[strapi] issue-jwt failed', res.status);
+            return null;
+        }
+        const data = (await res.json()) as { jwt?: unknown; userId?: unknown };
+        return typeof data?.jwt === 'string' && data.jwt ? { jwt: data.jwt, userId: Number(data.userId) } : null;
+    } catch (err) {
+        console.warn('[strapi] issue-jwt failed', err instanceof Error ? err.name : 'error');
         return null;
     }
 }
