@@ -42,7 +42,15 @@
         <div class="ad-int-card">
             <span class="ad-int-badge">פרסומת</span>
 
-            {#if ad.card}
+            {#if ad.card?.style.readyMade}
+            <!-- פרסומת מוכנה: התמונה שהמפרסם עיצב (ריבוע 1:1, READY_MADE_MOBILE)
+                 כמו שהיא, וכולה קישור. בלי קובץ לנייד מוצג קובץ המחשב, מוקטן. -->
+            <a href={ad.href} target="_blank" rel="noopener noreferrer"
+               onclick={() => trackAdClick(ad.adId)}
+               class="ad-int-ready" aria-label={ad.title}>
+                <img src={ad.image} alt={ad.title} decoding="async" draggable="false" />
+            </a>
+            {:else if ad.card}
             <!-- מודעה משולמת: אותו כרטיס כמו התצוגה בשלב 7 בבילדר (קריאה בלבד) -->
             <MobileAdCard
                 title={ad.title}
@@ -155,6 +163,22 @@
         transition: transform 0.18s ease, filter 0.18s ease;
     }
     .ad-int-creative:hover { transform: translateY(-2px); filter: brightness(1.05); }
+
+    /* פרסומת מוכנה: ריבוע, contain — שום חלק מהטקסט שבתמונה לא נחתך */
+    .ad-int-ready {
+        display: block;
+        aspect-ratio: 1 / 1;
+        width: 100%;
+        border-radius: 1rem;
+        overflow: hidden;
+        background: #0f172a;
+    }
+    .ad-int-ready img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        -webkit-user-drag: none;
+    }
 
     .ad-int-img {
         /* גובה קבוע (ולא רק max) — הכרטיס שומר את מקומו עוד לפני שהתמונה נטענת */

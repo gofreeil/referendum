@@ -84,6 +84,25 @@
             {#if item.kind === 'real'}
                 {@const st = styleOf(item.ad)}
                 {@const cornerSide = logoCornerSide(st, Boolean(item.ad.logo))}
+                {#if st.readyMade}
+                <!-- פרסומת מוכנה: התמונה שהמפרסם עיצב בעצמו, כמו שהיא. 3:10 =
+                     ‏144×480, המידות שהבילדר מבקש (READY_MADE_DESKTOP). contain:
+                     קובץ ביחס אחר מקבל פסים כהים ולא נחתך לו הטקסט. -->
+                <a
+                    href="/ads/{item.ad.id}"
+                    aria-label={item.ad.title}
+                    onclick={() => trackAdClick(item.ad.id)}
+                    class="relative block aspect-[3/10] w-full overflow-hidden rounded-2xl bg-gray-900 shadow-lg transition-transform hover:scale-105"
+                >
+                    <img
+                        src={item.ad.mainImage}
+                        alt={item.ad.title}
+                        loading="lazy"
+                        decoding="async"
+                        class="h-full w-full object-contain"
+                    />
+                </a>
+                {:else}
                 <!-- מודעה אמיתית מהבילדר — קליק מוביל לדף הנחיתה המקומי -->
                 <a
                     href="/ads/{item.ad.id}"
@@ -167,6 +186,7 @@
                     </div>
                     {/if}
                 </a>
+                {/if}
             {:else if item.kind === 'pending'}
                 <!-- שלד בזמן הטעינה הראשונה — ניטרלי, בלי "מקום פרסום זה"
                      ובלי מספור, כדי שהטור לא ייראה פנוי לרגע ואז יקפוץ -->

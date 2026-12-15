@@ -29,6 +29,15 @@
     let cornerSide = $derived(logoCornerSide(st, Boolean(ad.logo)));
 </script>
 
+{#if st.readyMade}
+<!-- פרסומת מוכנה: התמונה לבדה ביחס 3:10, כמו בטור (RightAdBanner) -->
+<div class="relative aspect-[3/10] w-36 overflow-hidden rounded-2xl bg-gray-900 shadow-lg">
+    {#if ad.mainImage}
+        <img src={ad.mainImage} alt={ad.title} loading="lazy" decoding="async"
+             class="h-full w-full object-contain" />
+    {/if}
+</div>
+{:else}
 <div class="h-[490px] w-36 flex flex-col rounded-2xl overflow-hidden shadow-lg relative bg-gray-900"
      style={adStyleVars(st)}>
     <div class="flex-1 relative overflow-hidden bg-black/30" use:logoClearance={ad}>
@@ -63,6 +72,7 @@
         <p class="text-white font-bold text-xs leading-tight">{ad.cta || 'לפרטים'}</p>
     </div>
 </div>
+{/if}
 
 <style>
     /* עותק מדויק של שכבות הכרטיס ב-RightAdBanner — כדי שהתצוגה

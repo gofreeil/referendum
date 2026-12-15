@@ -102,6 +102,8 @@
             mobTitleX: st?.mobTitleX, mobTitleY: st?.mobTitleY,
             mobSubX: st?.mobSubX, mobSubY: st?.mobSubY,
             mobCtaX: st?.mobCtaX, mobCtaY: st?.mobCtaY,
+            // פרסומת מוכנה: הבונה נפתח במצב העלאת הקובץ, לא בשבעת השלבים
+            readyMade: st?.readyMade === true,
             subtitle: ad.subtitle ?? '',
             hoverText: ad.hoverText ?? '',
             cta: ad.cta ?? '',
@@ -197,7 +199,10 @@
             <div class="w-full flex-shrink-0 md:w-56">
                 <div class="relative h-40 overflow-hidden rounded-xl border border-[#2c3a55] md:h-48"
                      style="background: {ad.gradient || 'linear-gradient(135deg, #f59e0b, #ea580c)'}">
-                    {#if ad.mainImage}
+                    {#if ad.mainImage && ad.adStyle?.readyMade}
+                        <!-- פרסומת מוכנה: כל התמונה נראית (contain), כמו באתר -->
+                        <img src={ad.mainImage} alt="" loading="lazy" decoding="async" class="h-40 w-full bg-gray-900 object-contain md:h-48" />
+                    {:else if ad.mainImage}
                         <img src={ad.mainImage} alt="" loading="lazy" decoding="async" class="h-full w-full object-cover" use:adImgFit={parseAdImageFit(ad.mainImageFit)} />
                     {:else}
                         <div class="flex h-40 items-center justify-center text-5xl md:h-48" aria-hidden="true">📢</div>

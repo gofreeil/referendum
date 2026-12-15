@@ -73,6 +73,8 @@
     let lpBg = $state(/** @type {'white' | 'black' | 'clear' | null} */ (null));
     let lpSize = $state(/** @type {number | null} */ (null));
     const lpStyle = $derived({ ...adStyleFromDraft, lpLogoAlign: lpAlign, lpLogoBg: lpBg, lpLogoSize: lpSize });
+    // פרסומת מוכנה (תמונה גמורה מהמפרסם) — אין סלוגן וטקסט בריחוף לדרוש
+    const readyMade = $derived(adStyleFromDraft.readyMade === true);
     let gradient = $state("linear-gradient(135deg, #f59e0b, #ea580c)");
 
     // ===== גרירת קבצים =====
@@ -433,6 +435,8 @@
                         mobTitleX: d.mobTitleX, mobTitleY: d.mobTitleY,
                         mobSubX: d.mobSubX, mobSubY: d.mobSubY,
                         mobCtaX: d.mobCtaX, mobCtaY: d.mobCtaY,
+                        // פרסומת מוכנה (תמונה גמורה מהמפרסם) — נוסעת ב-adStyle עד לאתר
+                        readyMade: d.readyMade,
                     }) ?? { ...DEFAULT_AD_STYLE };
                 }
             } catch {}
@@ -480,10 +484,11 @@
     let missingFields = $derived.by(() => {
         /** @type {Array<{ label: string, where: 'card' | 'landing' }>} */
         const out = [];
-        if (!mainImage) out.push({ label: "תמונה ראשית", where: "card" });
-        if (!title) out.push({ label: "כותרת הפרסומת", where: "card" });
-        if (!subtitle) out.push({ label: "סלוגן", where: "card" });
-        if (!hoverText) out.push({ label: "טקסט בריחוף", where: "card" });
+        if (!mainImage) out.push({ label: readyMade ? "הפרסומת המוכנה" : "תמונה ראשית", where: "card" });
+        if (!title) out.push({ label: readyMade ? "שם העסק / כותרת" : "כותרת הפרסומת", where: "card" });
+        // פרסומת מוכנה: הטקסט בתוך התמונה — אין סלוגן וטקסט בריחוף לדרוש
+        if (!readyMade && !subtitle) out.push({ label: "סלוגן", where: "card" });
+        if (!readyMade && !hoverText) out.push({ label: "טקסט בריחוף", where: "card" });
         if (!phone.trim() && !normalizeUrl(website)) out.push({ label: "טלפון או אתר", where: "landing" });
         if (!landingHeadline && !landingPitch) out.push({ label: "כותרת דף הנחיתה או משפט פתיחה", where: "landing" });
         return out;
@@ -1030,10 +1035,12 @@
                 </div>
 
                 <ul class="checklist">
-                    <li class:done={!!mainImage}><span>{mainImage ? "✅" : "⬜"}</span> התמונה הראשית</li>
-                    <li class:done={!!title}><span>{title ? "✅" : "⬜"}</span> כותרת הפרסומת</li>
-                    <li class:done={!!subtitle}><span>{subtitle ? "✅" : "⬜"}</span> סלוגן</li>
-                    <li class:done={!!hoverText}><span>{hoverText ? "✅" : "⬜"}</span> טקסט בריחוף</li>
+                    <li class:done={!!mainImage}><span>{mainImage ? "✅" : "⬜"}</span> {readyMade ? "הפרסומת המוכנה" : "התמונה הראשית"}</li>
+                    <li class:done={!!title}><span>{title ? "✅" : "⬜"}</span> {readyMade ? "שם העסק / כותרת" : "כותרת הפרסומת"}</li>
+                    {#if !readyMade}
+                        <li class:done={!!subtitle}><span>{subtitle ? "✅" : "⬜"}</span> סלוגן</li>
+                        <li class:done={!!hoverText}><span>{hoverText ? "✅" : "⬜"}</span> טקסט בריחוף</li>
+                    {/if}
                     <li class:done={!!(phone || website)}><span>{phone || website ? "✅" : "⬜"}</span> דרך ליצירת קשר</li>
                     <li class:done={!!(landingHeadline || landingPitch)}><span>{landingHeadline || landingPitch ? "✅" : "⬜"}</span> כותרת או משפט פתיחה לדף הנחיתה</li>
                     <li class:done={products.length > 0}><span>{products.length > 0 ? "✅" : "⬜"}</span> מוצרים ({products.length})</li>
