@@ -193,6 +193,8 @@ interface StrapiAd {
     expires_at: string | null;
     duration_days: number | null;
     createdAt?: string;
+    /** חותם התמונות מהשרת — רק ברשימה הרזה (light=1) */
+    img_version?: string;
 }
 
 function emptyLanding(): AdLanding {
@@ -262,7 +264,7 @@ function fromStrapi(row: StrapiAd | null | undefined): SubmittedAd | null {
         // בכתיבה נשמר חותם מוכן; רשומה ותיקה בלעדיו מקבלת חישוב בזמן קריאה
         imgVersion: typeof l._imgV === 'string' && l._imgV
             ? l._imgV
-            : stampOf(logo, mainImage, l),
+            : row.img_version ?? stampOf(logo, mainImage, l),
         mainImageFit: parseAdImageFit(l._mainImageFit),
         mobileImage: typeof l._mobileImage === 'string' ? l._mobileImage : '',
         mobileImageFit: parseAdImageFit(l._mobileImageFit),
@@ -757,6 +759,10 @@ export async function listApproved(): Promise<ApprovedAdPublic[]> {
     }
     try {
         const res = await strapiGet<{ data: StrapiAd[] }>(ENDPOINT, {
+            // light=1 (community-backend): 'data:' במקום כל תמונה ו-img_version כחותם. בלעדיו
+            // נמשכו כאן ~11MB של תמונות מכל אתרי הרשת. לקריאה בלבד — לא כותבים רשומה כזו חזרה
+            light: '1',
+            site: SITE_ID,
             'filters[ad_status][$eq]': 'approved',
             // מהוותיק לחדש: סדר הרשימה הוא סדר המשבצות בטור, ולכן מפרסם
             // חדש נכנס למשבצת הפנויה הבאה ולא דוחף את מי שכבר באוויר מטה.
