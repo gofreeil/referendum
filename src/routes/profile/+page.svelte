@@ -13,6 +13,8 @@
 		</div>
 		<h1 class="text-2xl font-black text-white">{data.user.name || 'ברוך הבא'}</h1>
 		<p class="mt-1 text-sm text-gray-400">{data.user.email}</p>
+		<!-- התראות לטלפון במכשיר הזה (push-client.js) -->
+		<gf-push style="margin-top:20px"></gf-push>
 
 		<div class="mt-8 flex flex-col gap-3">
 			<a href="https://community.gofreeil.com/profile" class="rounded-2xl bg-gradient-to-r from-amber-500 to-pink-600 px-4 py-3 font-bold text-white transition hover:opacity-90">
