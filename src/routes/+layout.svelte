@@ -34,12 +34,9 @@
 <svelte:head>
     <!-- כותרת גיבוי בלבד: כל דף ציבורי דורס אותה ב-<svelte:head> משלו -->
     <title>משאלי העם – הקול שלך נספר | יוצאים לחירות</title>
-    <meta name="description" content="משאלי העם של תנועת יוצאים לחירות – הבע דעתך על הסוגיות האקטואליות שעל סדר היום הציבורי" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/images/icon-192.png" type="image/png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta property="og:title" content="משאלי העם – הקול שלך נספר | יוצאים לחירות" />
-    <meta property="og:description" content="פלטפורמת משאלי עם: סוגיות, צוותי מומחים, ניתוח צדדים ותוצאות חיות" />
     <meta property="og:image" content={DEFAULT_OG_IMAGE} />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />

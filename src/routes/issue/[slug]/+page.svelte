@@ -1,6 +1,7 @@
 <script lang="ts">
     import { page } from '$app/stores';
     import { getIssue, getSideColor, getSideLabel, getStatistics } from '$lib/referendumData';
+    import { canonical } from '$lib/seo';
 
     let slug = $derived($page.params.slug ?? '');
     let issue = $derived(getIssue(slug));
@@ -21,7 +22,7 @@
 
 <svelte:head>
     <title>{issue ? issue.title : 'סוגיה לא נמצאה'} | משאלי העם | יוצאים לחירות</title>
-    {#if issue}<meta name="description" content={issue.description} />{/if}
+    {#if issue}<meta name="description" content={issue.description} /><link rel="canonical" href={canonical(`/issue/${slug}`)} />{/if}
 </svelte:head>
 
 {#if !issue}
