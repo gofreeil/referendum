@@ -91,17 +91,17 @@
     .legal { max-width: 820px; margin: 0 auto; }
     .head { text-align: center; margin-bottom: 22px; }
     .head h1 { font-size: clamp(1.7rem,4vw,2.3rem); font-weight: 800; margin: 0 0 8px; background: linear-gradient(135deg,#60a5fa,#22d3ee); -webkit-background-clip: text; background-clip: text; color: transparent; }
-    .head p { color: #94a3b8; margin: 0; }
+    .head p { color: #475569; margin: 0; }
 
     .tabs { position: sticky; top: 60px; z-index: 20; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 10px 0; margin-bottom: 20px; background: rgba(7,11,20,0.85); backdrop-filter: blur(8px); border-bottom: 1px solid rgba(148,163,184,0.15); }
     .tabs button { padding: 8px 15px; border-radius: 999px; border: 1px solid rgba(148,163,184,0.28); background: rgba(148,163,184,0.08); color: #cbd5e1; font-weight: 700; font-size: 0.85rem; cursor: pointer; font-family: inherit; }
     .tabs button.active { background: linear-gradient(135deg,#2563eb,#06b6d4); color: #fff; border-color: transparent; }
 
-    .card { background: rgba(15,23,42,0.6); border: 1px solid rgba(148,163,184,0.16); border-radius: 18px; padding: 28px; }
+    .card { background: #0f172a; border: 1px solid rgba(148,163,184,0.16); border-radius: 18px; padding: 28px; }
     @media (max-width: 640px) { .card { padding: 18px; } }
     .doc-head { border-bottom: 1px solid rgba(148,163,184,0.15); padding-bottom: 16px; margin-bottom: 20px; }
     .doc-head h2 { font-size: 1.6rem; font-weight: 800; margin: 0 0 4px; color: #f8fafc; }
-    .date { color: #64748b; font-size: 0.9rem; margin: 0; }
+    .date { color: #94a3b8; font-size: 0.9rem; margin: 0; }
 
     .toc { background: rgba(56,189,248,0.07); border: 1px solid rgba(56,189,248,0.2); border-radius: 12px; padding: 14px 18px; margin-bottom: 22px; }
     .toc-t { font-weight: 800; color: #7dd3fc; margin: 0 0 6px; }
